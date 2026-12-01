@@ -120,8 +120,85 @@ object BuiltIn {
     const val JIEQI_2027_FIRST = 83
     const val JIEQI_2027_LAST = 106
 
+    // v1.0.0.67（208）：农历新年两档 —— 除夕（腊月最后一天）与春节初一（正月初一）。
+    // 只末尾追加，编号不回收；与「今年倒计时」同款滚动路数，归零自动跳下一年。
+    const val CHUXI = 107
+    const val SPRING_FESTIVAL = 108
+
     /** 是不是二十四节气档（2026 / 2027 共 48 档）。 */
     fun isJieqi(type: Int): Boolean = type in JIEQI_2026_FIRST..JIEQI_2027_LAST
+
+    /** 是不是农历新年档（除夕 / 春节初一）。 */
+    fun isLunarNewYear(type: Int): Boolean = type == CHUXI || type == SPRING_FESTIVAL
+
+    /**
+     * 春节（正月初一）公历日期表：年 → [月, 日]（北京时间）。
+     * 2022–2050 取自紫金山天文台《中国天文年历》口径的权威查表值；
+     * 2051 起按「十九年七闰」近似（春节每 19 年公历日期几乎重合，误差 ≤ 1 天）折回表内。
+     * 表头多带 2022–2025 四年，正是为了让 19 年周期折回来一定落在表内，绝不出现死循环。
+     */
+    private val SPRING_DATES = arrayOf(
+        2022 to intArrayOf(2, 1), 2023 to intArrayOf(1, 22),
+        2024 to intArrayOf(2, 10), 2025 to intArrayOf(1, 29),
+        2026 to intArrayOf(2, 17), 2027 to intArrayOf(2, 6),
+        2028 to intArrayOf(1, 26), 2029 to intArrayOf(2, 13),
+        2030 to intArrayOf(2, 3), 2031 to intArrayOf(1, 23),
+        2032 to intArrayOf(2, 11), 2033 to intArrayOf(1, 31),
+        2034 to intArrayOf(2, 19), 2035 to intArrayOf(2, 8),
+        2036 to intArrayOf(1, 28), 2037 to intArrayOf(2, 15),
+        2038 to intArrayOf(2, 4), 2039 to intArrayOf(1, 24),
+        2040 to intArrayOf(2, 12), 2041 to intArrayOf(2, 1),
+        2042 to intArrayOf(1, 22), 2043 to intArrayOf(2, 10),
+        2044 to intArrayOf(1, 30), 2045 to intArrayOf(2, 17),
+        2046 to intArrayOf(2, 6), 2047 to intArrayOf(1, 26),
+        2048 to intArrayOf(2, 14), 2049 to intArrayOf(2, 2),
+        2050 to intArrayOf(1, 23)
+    )
+
+    /** 某年春节（正月初一）的公历 [月, 日]；表外年份按 19 年周期折回表内。 */
+    private fun springDateOf(year: Int): IntArray {
+        for ((y, md) in SPRING_DATES) if (y == year) return md
+        var y = year
+        // 表覆盖 2022..2050 连续 29 年，跨度大于 19：无论从哪一年折回来都必落在表内。
+        while (y > 2050) y -= 19
+        while (y < 2022) y += 19
+        for ((yy, md) in SPRING_DATES) if (yy == y) return md
+        return intArrayOf(2, 17) // 理论不可达
+    }
+
+    /**
+     * 农历新年档「当前时刻之后最近的一次」目标时刻（北京时间 00:00:00）。
+     * 春节 = 正月初一那天 00:00；除夕 = 春节前一天 00:00（腊月最后一天，2026 年是腊月廿九）。
+     * 与「今年倒计时」同一路数：跨过之后自动把目标推到下一年，不停在 0。
+     */
+    private fun lunarNewYearNextMillis(type: Int, now: Long): Long {
+        var last = 0L
+        for (year in 2026..(2026 + 200)) {
+            val md = springDateOf(year)
+            val spring = Calendar.getInstance(TimeZone.getTimeZone("GMT+08:00"))
+            spring.clear()
+            spring.set(year, md[0] - 1, md[1], 0, 0, 0)
+            spring.set(Calendar.MILLISECOND, 0)
+            val t = if (type == SPRING_FESTIVAL) spring.timeInMillis else {
+                spring.add(Calendar.DAY_OF_MONTH, -1) // 除夕 = 春节前一天
+                spring.timeInMillis
+            }
+            last = t
+            if (t > now) return t
+        }
+        return last
+    }
+
+    /** 归零跳年后给农历新年档动态生成的备注：跟随目标所在的公历年份。 */
+    fun lunarNewYearRemark(type: Int, targetMillis: Long): String {
+        val cal = Calendar.getInstance(TimeZone.getTimeZone("GMT+08:00"))
+        cal.timeInMillis = targetMillis
+        val year = cal.get(Calendar.YEAR)
+        val month = cal.get(Calendar.MONTH) + 1
+        val day = cal.get(Calendar.DAY_OF_MONTH)
+        val label = if (type == CHUXI) "除夕" else "春节初一"
+        return "距离${year}年${label}（${month}月${day}日 00:00）结束"
+    }
 
     private val JIEQI_NAMES = arrayOf(
         "小寒", "大寒", "立春", "雨水", "惊蛰", "春分", "清明", "谷雨",
@@ -221,6 +298,8 @@ object BuiltIn {
         // v1.0.0.67（207）：归零后自动跳下一年 —— 取「当前时刻之后最近的一次该节气交节时刻」，
         // 与「今年倒计时」同款路数：归零那一帧系统自己把目标推到下一格，不会停在 0 上。
         if (isJieqi(type)) return jieqiNextMillis(type, System.currentTimeMillis())
+        // v1.0.0.67（208）：除夕 / 春节初一与「今年倒计时」同款 —— 归零自动把目标推到下一年。
+        if (isLunarNewYear(type)) return lunarNewYearNextMillis(type, System.currentTimeMillis())
         val cal = Calendar.getInstance()
         cal.clear()
         when (type) {
@@ -346,6 +425,8 @@ object BuiltIn {
             "2026年${JIEQI_NAMES[type - JIEQI_2026_FIRST]}倒计时"
         in JIEQI_2027_FIRST..JIEQI_2027_LAST ->
             "2027年${JIEQI_NAMES[type - JIEQI_2027_FIRST]}倒计时"
+        CHUXI -> "除夕倒计时"
+        SPRING_FESTIVAL -> "春节初一倒计时"
         else -> "内置倒计时"
     }
 }
@@ -414,6 +495,7 @@ data class Countdown(
         BuiltIn.MINUTE, BuiltIn.FIVE_MIN, BuiltIn.TEN_MIN, BuiltIn.HALF_HOUR,
         BuiltIn.HOUR, BuiltIn.DAY, BuiltIn.WEEK, BuiltIn.MONTH,
         BuiltIn.YEAR,  // v165：今年倒计时与每小时同脉（归零自动进下一年），不给换音入口
+        BuiltIn.CHUXI, BuiltIn.SPRING_FESTIVAL,  // v208：除夕 / 春节初一与今年同款，不给换音入口
         BuiltIn.DOUBLE_11  // 双11（已退役）；双12 自 203 起是固定目标，可按固定档挑提示音
     ) || builtIn in BuiltIn.MIN_2..BuiltIn.HOUR_23  // v151：每2~9分钟 / 每2~23小时，一律同款不给换音
 
@@ -718,6 +800,9 @@ data class Countdown(
             in BuiltIn.JIEQI_2026_FIRST..BuiltIn.JIEQI_2027_LAST ->
                 // v1.0.0.67（207）：归零跳年后备注跟着目标年份/时刻一起变，不固定在出厂那年
                 BuiltIn.jieqiRemark(builtIn, targetTime)
+            BuiltIn.CHUXI, BuiltIn.SPRING_FESTIVAL ->
+                // v1.0.0.67（208）：农历新年两档归零跳年后备注跟着目标年份一起变
+                BuiltIn.lunarNewYearRemark(builtIn, targetTime)
             else -> remark
         }
     }
@@ -842,8 +927,8 @@ object CountdownFormatter {
             // 与每 5 / 10 分钟、每半小时、每 2~9 分钟一个写法；
             // 当日倒计时（最多 24 小时）「时」有数，仍归上面那一档走「时分秒」。
             if (mode == 0 || mode == 4) MODE_MINUTE_SECOND else mode
-        BuiltIn.WEEK, BuiltIn.MONTH, BuiltIn.HUADU, BuiltIn.GTA6, BuiltIn.HUADU_20, BuiltIn.HUADU_21, BuiltIn.HUADU_28, BuiltIn.HUADU_15, BuiltIn.HUADU_16, BuiltIn.HUADU_17, BuiltIn.HUADU_18, BuiltIn.HUADU_19, BuiltIn.HUADU_12, BuiltIn.HUADU_13, BuiltIn.HUADU_14, BuiltIn.YEAR, BuiltIn.DOUBLE_11, BuiltIn.DOUBLE_12, BuiltIn.HUADU_BUY, BuiltIn.NOV22, BuiltIn.NOV22_1330 ->
-            // 标准模式 → 天时分秒模式；v160 起新加的「周模式 9 / 周天时分秒模式 10」原样放行
+        BuiltIn.WEEK, BuiltIn.MONTH, BuiltIn.HUADU, BuiltIn.GTA6, BuiltIn.HUADU_20, BuiltIn.HUADU_21, BuiltIn.HUADU_28, BuiltIn.HUADU_15, BuiltIn.HUADU_16, BuiltIn.HUADU_17, BuiltIn.HUADU_18, BuiltIn.HUADU_19, BuiltIn.HUADU_12, BuiltIn.HUADU_13, BuiltIn.HUADU_14, BuiltIn.YEAR, BuiltIn.CHUXI, BuiltIn.SPRING_FESTIVAL, BuiltIn.DOUBLE_11, BuiltIn.DOUBLE_12, BuiltIn.HUADU_BUY, BuiltIn.NOV22, BuiltIn.NOV22_1330 ->
+            // 标准模式 → 天时分秒模式；v208：除夕 / 春节初一与今年倒计时同款；v160 起「周模式 9 / 周天时分秒模式 10」原样放行
             if (mode == 0) 6 else mode
         else -> {
             // v151 起每 2~9 分钟（最多 9 分钟）「时」那截恒 0，v151 那会儿标准模式给「分钟模式」；
@@ -899,6 +984,7 @@ object CountdownFormatter {
             builtIn != BuiltIn.HUADU_21 && builtIn != BuiltIn.HUADU_28 &&  // 本轮：华都云境悦府21/28日星期三倒计时与 GTA6 同款（周那截有数）
             builtIn != BuiltIn.NONE &&
             builtIn != BuiltIn.YEAR &&  // v165：今年最长 365 天，「周」那截有数，与每月那档同待遇
+            builtIn != BuiltIn.CHUXI && builtIn != BuiltIn.SPRING_FESTIVAL &&  // v208：农历新年两档近一年，「周」那截有数
             builtIn != BuiltIn.DOUBLE_11 && builtIn != BuiltIn.DOUBLE_12 &&  // 双12 固定到 12/12，「周」那截有数
             builtIn != BuiltIn.NOV22 && builtIn != BuiltIn.NOV22_1330 &&  // v199：11/22 两档还有几天，「周」那截有数，与 GTA6 同款
             builtIn != BuiltIn.HUADU_BUY &&  // v177：正计时同款（周那截有数）
