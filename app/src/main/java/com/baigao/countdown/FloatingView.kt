@@ -274,7 +274,8 @@ class FloatingView(
      */
     private fun applyTarget() {
         try {
-            data.refreshBuiltInTarget() // 内置项对齐目标时间
+            // v1.0.0.69：节气归零跳年时标题年份会变，悬浮窗标题跟着一起改
+            if (data.refreshBuiltInTarget()) titleTv.text = data.title
             val t = "目标: " + TargetTimeText.full(data.targetTime)
             if (t == lastTarget) return
             lastTarget = t
