@@ -1703,6 +1703,8 @@ class MainActivity : Activity() {
         // 把它们按出厂顺序整体插到「今年倒计时」后面，与新装 / 升级看到的顺序一致。
         if (custom.isNotEmpty()) {
             val tail = m.filter { BuiltIn.isJieqi(it) || BuiltIn.isLunarNewYear(it) }
+                // v1.0.0.69：除夕 / 春节初一必须紧跟 48 档节气，不受老设备自定义排序影响
+                .sortedBy { defaultBuiltInOrder.indexOf(it) }
             val yearAt = m.indexOf(BuiltIn.YEAR)
             if (tail.isNotEmpty() && yearAt >= 0 && tail.first() != m.getOrNull(yearAt + 1)) {
                 m.removeAll(tail)
