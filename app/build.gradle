@@ -11,8 +11,8 @@ android {
         applicationId 'com.baigao.countdown'
         minSdk 26
         targetSdk 34
-        versionCode 208
-        versionName '1.0.0.68'
+        versionCode 209
+        versionName '1.0.0.69'
     }
 
     buildTypes {
