@@ -23,24 +23,29 @@ so you only need to glance at it to check how much time is left.
 
 ---
 
-## Current Version & Recent Updates (v1.0.0.63)
+## Current Version & Recent Updates (v1.0.0.67)
 
-> Latest version: **v1.0.0.63** (versionCode 191). Download the latest APK from
+> Latest version: **v1.0.0.67** (versionCode 207). Download the latest APK from
 > [Releases](https://github.com/baigao110/daojishi/releases/latest) and install directly.
 
-What changed in v1.0.0.63:
+What changed in v1.0.0.67:
 
-- **Removed the entire "华都云境悦府" (Huadu Yunjiang Yuefu) countdown set**: including the purchase
-  count-up timer and the 12~31-day entries. They disappear from both the main list and the floating
-  window, cannot be recovered, and won't come back after a reinstall. All other features and the glass
-  theme stay unchanged.
-- **Three screen-keep-on toggles now default to ON**: UI keep-on, floating-window keep-on, and
-  lock-screen notification keep-on (users who changed them keep their own setting).
-- **Note time format now defaults to 12-hour** (was 24-hour).
-- **About page "项目主页" renamed to "倒计时的项目主页"**; tapping it copies the exact URL and pops up
-  a browser chooser (the URL is no longer shown on the page).
-- **New contact line**: below the homepage on the About page, "联系方式：baigao110@qq.com" was added —
-  tapping it copies the email to the clipboard for use elsewhere.
+- **Added the 24 Solar Terms countdown of China (2026 / 2027, 48 entries)**: the 24 terms of 2026 use
+  the precise moments published by the Purple Mountain Observatory; the 24 terms of 2027 are cross-checked
+  to the minute against multiple calendars. Each entry is fully identical to the ordinary per-second
+  countdown — all 12 display modes available, with editable color, tick animation, remark and sound,
+  and all features and styling synced to the floating window.
+- **Solar-term countdowns auto-advance to the next year at zero**: after a term's moment passes, the
+  target automatically rolls to the same term next year instead of freezing at 0; the year and time in
+  the remark update along with it.
+- **Medicine calendar make-up / undo now ask for confirmation**: both pop the same dark-glass dialog
+  (Yes / No); a make-up is stamped with the exact current time, marked with a "补" badge in the calendar
+  and records to distinguish it from normal entries, and the month shows how many days were made up
+  versus normally recorded.
+- **Medicine records are precise to the second and include the weekday**: "yyyy年mm月dd日 星期x hh时:mm分:ss秒".
+- **Diagnostic buttons auto-hide by state**: notification check-up, medicine background check, allow
+  background run, and enable notifications — each hides itself when everything is OK; if a check errors
+  out it is never wrongly hidden, and a "manual notification check" fallback button is shown instead.
 
 Full update history: [Releases](https://github.com/baigao110/daojishi/releases).
 
@@ -69,7 +74,7 @@ Full update history: [Releases](https://github.com/baigao110/daojishi/releases).
 ### Countdown management
 
 - **Free add / edit / delete**: title, target date-time and note are all editable
-- **8 display modes** (cycle through them with the 「模式」 Mode button on a card; the mode always
+- **12 display modes** (cycle through them with the 「模式」 Mode button on a card; the mode always
   outputs the unit you picked — the format never changes automatically with the remaining time):
 
   | Mode | Example |
@@ -82,6 +87,10 @@ Full update history: [Releases](https://github.com/baigao110/daojishi/releases).
   | Hours : Minutes : Seconds | 08:20:15 |
   | Days Hours Minutes Seconds | 25天08:20:15 |
   | Days Hours Minutes | 25天08:20 |
+  | Minutes : Seconds | 36320分15秒 |
+  | Weeks | 3周 |
+  | Weeks Days Hours Minutes Seconds | 3周5天08:20:15 |
+  | Milliseconds | 2179215000毫秒 |
 
 - **8 tick animations** (cycle with the 「动画」 Animation button): none / zoom / evaporate / fall /
   pixelate / shatter / burn / shockwave — the animation only affects the **last digit**, and only
