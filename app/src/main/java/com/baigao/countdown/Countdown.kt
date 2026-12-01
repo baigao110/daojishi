@@ -176,21 +176,51 @@ object BuiltIn {
     }
 
     /**
+     * v1.0.0.67（207）：该节气档「当前时刻之后最近的一次交节时刻」（北京时间 UTC+8）。
+     * 2026 / 2027 用紫金山天文台精确表；跨过 2027 之后沿用 2027 同节气的月日时分逐年递推，
+     * 于是一档归零后能一年一年自动往下跳（与「今年倒计时」同一路数），不会停在 0。
+     */
+    private fun jieqiNextMillis(type: Int, now: Long): Long {
+        val idx = jieqiIndex(type)
+        val qi = idx % 24
+        val startYear = if (idx < 24) 2026 else 2027
+        var last = 0L
+        for (year in startYear..(startYear + 200)) {
+            val t = JIEQI_TIMES[if (year == 2026) qi else 24 + qi]
+            val cal = Calendar.getInstance(TimeZone.getTimeZone("GMT+08:00"))
+            cal.clear()
+            cal.set(year, t[0] - 1, t[1], t[2], t[3], 0)
+            cal.set(Calendar.MILLISECOND, 0)
+            last = cal.timeInMillis
+            if (last > now) return last
+        }
+        return last
+    }
+
+    /** 归零跳年后给节气档动态生成的备注：跟随目标时刻所在年份，风格与其它滚动档一致。 */
+    fun jieqiRemark(type: Int, targetMillis: Long): String {
+        if (!isJieqi(type)) return ""
+        val qi = jieqiIndex(type) % 24
+        val cal = Calendar.getInstance(TimeZone.getTimeZone("GMT+08:00"))
+        cal.timeInMillis = targetMillis
+        val year = cal.get(Calendar.YEAR)
+        val month = cal.get(Calendar.MONTH) + 1
+        val day = cal.get(Calendar.DAY_OF_MONTH)
+        val hh = cal.get(Calendar.HOUR_OF_DAY)
+        val mm = cal.get(Calendar.MINUTE)
+        return "距离${year}年${JIEQI_NAMES[qi]}（${month}月${day}日 ${String.format("%02d", hh)}:${String.format("%02d", mm)}）结束"
+    }
+
+    /**
      * 固定目标时间的内置项（不随日期滚动）：返回 epoch 毫秒；滚动型内置项返回 null。
      * 按本地时区构造，与用户在日期时间选择器里选到的时刻一致；秒 / 毫秒恒为 0，
      * 保证与列表中其它倒计时一样对齐整秒，走秒完全同步。
      */
     fun fixedTargetMillis(type: Int): Long? {
         // 节气是北京时间的天文瞬间：用固定 UTC+8 构造，设备处于其它时区时也对应同一时刻。
-        if (isJieqi(type)) {
-            val i = jieqiIndex(type)
-            val t = JIEQI_TIMES[i]
-            val cal = Calendar.getInstance(TimeZone.getTimeZone("GMT+08:00"))
-            cal.clear()
-            cal.set(if (i < 24) 2026 else 2027, t[0] - 1, t[1], t[2], t[3], 0)
-            cal.set(Calendar.MILLISECOND, 0)
-            return cal.timeInMillis
-        }
+        // v1.0.0.67（207）：归零后自动跳下一年 —— 取「当前时刻之后最近的一次该节气交节时刻」，
+        // 与「今年倒计时」同款路数：归零那一帧系统自己把目标推到下一格，不会停在 0 上。
+        if (isJieqi(type)) return jieqiNextMillis(type, System.currentTimeMillis())
         val cal = Calendar.getInstance()
         cal.clear()
         when (type) {
@@ -685,6 +715,9 @@ data class Countdown(
             BuiltIn.MONTH -> "距离${month}月1日${midnight}结束"
             BuiltIn.YEAR, BuiltIn.DOUBLE_11, BuiltIn.DOUBLE_12 ->
                 "距离${month}月${day}日${midnight}结束"
+            in BuiltIn.JIEQI_2026_FIRST..BuiltIn.JIEQI_2027_LAST ->
+                // v1.0.0.67（207）：归零跳年后备注跟着目标年份/时刻一起变，不固定在出厂那年
+                BuiltIn.jieqiRemark(builtIn, targetTime)
             else -> remark
         }
     }
