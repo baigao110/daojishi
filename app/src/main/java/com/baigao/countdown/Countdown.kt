@@ -261,6 +261,64 @@ object BuiltIn {
         return "${jieqiYear(type, targetMillis)}年${JIEQI_NAMES[jieqiIndex(type) % 24]}倒计时"
     }
 
+    /** v1.0.0.71：农历新年档（除夕 / 春节初一）目标时刻所在的公历年份（北京时间）。 */
+    fun lunarNewYearYear(type: Int, targetMillis: Long): Int {
+        val cal = Calendar.getInstance(TimeZone.getTimeZone("GMT+08:00"))
+        cal.timeInMillis = targetMillis
+        return cal.get(Calendar.YEAR)
+    }
+
+    /** v1.0.0.71：归零跳年需要自动改年份的三档（48 节气 + 除夕 + 春节初一）。 */
+    fun isAutoYear(type: Int): Boolean = isJieqi(type) || isLunarNewYear(type)
+
+    /** v1.0.0.71：三档当前目标所在年份；老数据（targetMillis<=0）退回出厂年份。 */
+    fun autoYearOf(type: Int, targetMillis: Long = 0L): Int = when {
+        isJieqi(type) -> jieqiYear(type, targetMillis)
+        isLunarNewYear(type) -> if (targetMillis > 0) lunarNewYearYear(type, targetMillis) else 2026
+        else -> 0
+    }
+
+    /**
+     * v1.0.0.71：带年份的标题。48 节气沿用 jieqiTitle；除夕 / 春节初一出厂名不带年份，
+     * 但目标时间一确定就补上「20xx年」前缀，归零跳年时再整体替换成新年份。
+     * targetMillis=0 时返回不带年份的出厂名，供下拉框 / 恢复内置对话框使用。
+     */
+    fun autoYearTitle(type: Int, targetMillis: Long = 0L): String = when {
+        isJieqi(type) -> jieqiTitle(type, targetMillis)
+        type == CHUXI -> if (targetMillis > 0) "${autoYearOf(type, targetMillis)}年除夕倒计时" else "除夕倒计时"
+        type == SPRING_FESTIVAL ->
+            if (targetMillis > 0) "${autoYearOf(type, targetMillis)}年春节初一倒计时" else "春节初一倒计时"
+        else -> ""
+    }
+
+    /** 除夕 / 春节初一不带年份的出厂备注，用来判定「这是默认备注、可以自动改年份」。 */
+    fun plainRemark(type: Int): String = when (type) {
+        CHUXI -> "距离除夕（农历腊月最后一天）"
+        SPRING_FESTIVAL -> "距离春节初一（农历正月初一）"
+        else -> ""
+    }
+
+    /**
+     * v1.0.0.71：三档归零跳年后写回卡片的默认备注（措辞照旧，只把年份换成目标所在年）。
+     * 节气用目标实际交节时刻，农历新年沿用「农历腊月最后一天 / 正月初一」那句出厂文案。
+     */
+    fun autoYearRemark(type: Int, targetMillis: Long): String {
+        if (targetMillis <= 0 || !isAutoYear(type)) return ""
+        val cal = Calendar.getInstance(TimeZone.getTimeZone("GMT+08:00"))
+        cal.timeInMillis = targetMillis
+        val year = cal.get(Calendar.YEAR)
+        if (isJieqi(type)) {
+            val name = JIEQI_NAMES[jieqiIndex(type) % 24]
+            val month = cal.get(Calendar.MONTH) + 1
+            val day = cal.get(Calendar.DAY_OF_MONTH)
+            val hh = String.format("%02d", cal.get(Calendar.HOUR_OF_DAY))
+            val mm = String.format("%02d", cal.get(Calendar.MINUTE))
+            return "距离${year}年${name}（${month}月${day}日 ${hh}:${mm}）"
+        }
+        return if (type == CHUXI) "距离${year}年除夕（农历腊月最后一天）"
+               else "距离${year}年春节初一（农历正月初一）"
+    }
+
     /** 节气档的「年月日 时分」文案，卡片备注与出厂备注共用。 */
     fun jieqiText(type: Int): String {
         if (!isJieqi(type)) return ""
@@ -445,8 +503,8 @@ object BuiltIn {
         in JIEQI_2026_FIRST..JIEQI_2026_LAST,
         in JIEQI_2027_FIRST..JIEQI_2027_LAST ->
             jieqiTitle(type, targetMillis)
-        CHUXI -> "除夕倒计时"
-        SPRING_FESTIVAL -> "春节初一倒计时"
+        // v1.0.0.71：传了目标时刻就带年份（跳年自动改），不传仍是出厂短名
+        CHUXI, SPRING_FESTIVAL -> autoYearTitle(type, targetMillis)
         else -> "内置倒计时"
     }
 }
@@ -546,18 +604,30 @@ data class Countdown(
             if (fixed == targetTime) return false
             val oldTarget = targetTime
             targetTime = fixed
-            // v1.0.0.69：节气归零跳到下一年时，标题里的年份跟着新目标一起改。
-            // 用户自己起的名字不动：只有出厂名（或仍以旧年份开头的名字）才换年份。
-            if (BuiltIn.isJieqi(builtIn)) {
-                val oldYear = BuiltIn.jieqiYear(builtIn, oldTarget)
-                val newYear = BuiltIn.jieqiYear(builtIn, fixed)
+            // v1.0.0.69 / v1.0.0.71：48 节气、除夕、春节初一归零跳到下一年时，
+            // 标题和备注里的年份一起跟着新目标改（卡片、编辑页、悬浮窗都是同一份数据）。
+            // 用户自己起的名字 / 写的备注不动：只有出厂名、默认备注
+            // （或仍带着旧年份的那句）才换年份。
+            if (BuiltIn.isAutoYear(builtIn)) {
+                val oldYear = BuiltIn.autoYearOf(builtIn, oldTarget)
+                val newYear = BuiltIn.autoYearOf(builtIn, fixed)
                 if (oldYear != newYear) {
                     val oldPrefix = "${oldYear}年"
                     val newPrefix = "${newYear}年"
                     title = when {
-                        title.isBlank() -> BuiltIn.jieqiTitle(builtIn, fixed)
+                        title.isBlank() -> BuiltIn.autoYearTitle(builtIn, fixed)
                         title.startsWith(oldPrefix) -> newPrefix + title.removePrefix(oldPrefix)
+                        // 除夕 / 春节出厂短名不带年份，第一次确定目标时补上，之后随跳年替换
+                        title == BuiltIn.autoYearTitle(builtIn) -> BuiltIn.autoYearTitle(builtIn, fixed)
                         else -> title
+                    }
+                    val defaultRemark = BuiltIn.autoYearRemark(builtIn, oldTarget)
+                    remark = when {
+                        remark.isBlank() -> BuiltIn.autoYearRemark(builtIn, fixed)
+                        remark.contains(oldPrefix) -> remark.replace(oldPrefix, newPrefix)
+                        remark == defaultRemark ||
+                            remark == BuiltIn.plainRemark(builtIn) -> BuiltIn.autoYearRemark(builtIn, fixed)
+                        else -> remark
                     }
                 }
             }
