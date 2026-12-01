@@ -23,13 +23,22 @@ so you only need to glance at it to check how much time is left.
 
 ---
 
-## Current Version & Recent Updates (v1.0.0.67)
+## Current Version & Recent Updates (v1.0.0.68)
 
-> Latest version: **v1.0.0.67** (versionCode 207). Download the latest APK from
+> Latest version: **v1.0.0.68** (versionCode 208). Download the latest APK from
 > [Releases](https://github.com/baigao110/daojishi/releases/latest) and install directly.
 
-What changed in v1.0.0.67:
+What changed in v1.0.0.68:
 
+- **All 48 solar-term countdowns moved**: the 48 entries for 2026 / 2027 no longer sit at the top of
+  the list; they now come right after the "This Year" countdown, in solar-term order.
+- **Added Lunar New Year's Eve and Chinese New Year's Day**: both follow the 48 solar terms and also
+  sit after "This Year". New Year's Day uses authoritative dates for 2022–2050 (New Year's Eve is
+  the day before), with a 19-year-cycle fallback for later years.
+- **Both match the "This Year" countdown exactly**: all 12 display modes (standard = days hours
+  minutes seconds), editable color, tick animation, remark, sound and opacity, with mode / theme
+  color / remark synced to the floating window. At zero they auto-advance to the next year instead
+  of freezing at 0.
 - **Added the 24 Solar Terms countdown of China (2026 / 2027, 48 entries)**: the 24 terms of 2026 use
   the precise moments published by the Purple Mountain Observatory; the 24 terms of 2027 are cross-checked
   to the minute against multiple calendars. Each entry is fully identical to the ordinary per-second
@@ -152,14 +161,17 @@ Full update history: [Releases](https://github.com/baigao110/daojishi/releases).
 
 ### Built-in countdowns
 
-Six come built in: **daily, hourly, every half hour, weekly, monthly, GTA6
-(2026-11-19 08:00:00)**
+Built in: **every minute, every 5 minutes, every 10 minutes, every half hour, hourly, daily,
+weekly, monthly, this year, Nov 22 midnight, Nov 22 13:30, Double 12, the 48 solar terms of
+2026 / 2027, Lunar New Year's Eve and Chinese New Year's Day**. In the factory order, the 48 solar
+terms plus New Year's Eve and New Year's Day all come after "This Year".
 
-> Note: the entire "华都云境悦府" (Huadu Yunjiang Yuefu) countdown set was removed in v1.0.0.63 and is
-> no longer built in.
+> Note: the entire "华都云境悦府" (Huadu Yunjiang Yuefu) countdown set, GTA6 and Double 11 were
+> removed and are no longer built in.
 
-- Rolling types (daily / weekly / monthly) recompute their target every day, week or month;
-  fixed types stop at 0 when due and never roll into the next cycle
+- Rolling types (every minute / every 5 minutes / every 10 minutes / every half hour / hourly /
+  daily / weekly / monthly / this year) recompute their target automatically; fixed types stop at 0,
+  while solar terms, New Year's Eve and New Year's Day advance to the same moment next year at zero
 - The weekly countdown targets the **next Monday 00:00:00**, i.e. the moment this week ends
   (Monday is the first day of the week)
 - Built-in entries **can be deleted and edited**, and they **always stay built-in** — editing the
@@ -167,7 +179,7 @@ Six come built in: **daily, hourly, every half hour, weekly, monthly, GTA6
 - Deleting stores a **settings snapshot**, so restoring via 「恢复内置」 Restore built-ins from the 「＋」 menu
   brings back that entry's theme color, display mode, animation, sound, floating-window setting and
   note as they were, and only recomputes the target time
-- When all six built-in entries are back in the list, the 「恢复内置」 menu item hides itself
+- When all built-in entries are back in the list, the 「恢复内置」 menu item hides itself
 
 #### Display modes of built-in countdowns
 
