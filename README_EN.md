@@ -23,22 +23,24 @@ so you only need to glance at it to check how much time is left.
 
 ---
 
-## Current Version & Recent Updates (v1.0.0.69)
+## Current Version & Recent Updates (v1.0.0.70)
 
-> Latest version: **v1.0.0.69** (versionCode 209). Download the latest APK from
+> Latest version: **v1.0.0.70** (versionCode 210). Download the latest APK from
 > [Releases](https://github.com/baigao110/daojishi/releases/latest) and install directly.
 
-What changed in v1.0.0.69:
+What changed in v1.0.0.70:
 
+- **New Year's Eve and New Year's Day moved up**: they now sit immediately after "This Year" and
+  before the 48 solar terms (starting with 小寒). Factory order: every minute → … → Double 12 →
+  This Year → New Year's Eve → New Year's Day → 48 solar terms. Upgrades and devices with a custom
+  order are rearranged automatically.
 - **Solar-term titles follow the year**: when one of the 48 solar-term countdowns rolls into the
   next year, the year in its title updates automatically (e.g. "2026年小寒倒计时" becomes
   "2027年小寒倒计时") on both the card and the floating window; names you edited yourself are kept.
-- **New Year's Eve and New Year's Day stay in place**: right after the 48 solar terms and after
-  "This Year", including on devices with a custom order.
 - **All 48 solar-term countdowns moved**: the 48 entries for 2026 / 2027 no longer sit at the top of
   the list; they now come right after the "This Year" countdown, in solar-term order.
-- **Added Lunar New Year's Eve and Chinese New Year's Day**: both follow the 48 solar terms and also
-  sit after "This Year". New Year's Day uses authoritative dates for 2022–2050 (New Year's Eve is
+- **Added Lunar New Year's Eve and Chinese New Year's Day**: both sit after "This Year" and before
+  the 48 solar terms. New Year's Day uses authoritative dates for 2022–2050 (New Year's Eve is
   the day before), with a 19-year-cycle fallback for later years.
 - **Both match the "This Year" countdown exactly**: all 12 display modes (standard = days hours
   minutes seconds), editable color, tick animation, remark, sound and opacity, with mode / theme
@@ -167,9 +169,9 @@ Full update history: [Releases](https://github.com/baigao110/daojishi/releases).
 ### Built-in countdowns
 
 Built in: **every minute, every 5 minutes, every 10 minutes, every half hour, hourly, daily,
-weekly, monthly, this year, Nov 22 midnight, Nov 22 13:30, Double 12, the 48 solar terms of
-2026 / 2027, Lunar New Year's Eve and Chinese New Year's Day**. In the factory order, the 48 solar
-terms plus New Year's Eve and New Year's Day all come after "This Year".
+weekly, monthly, this year, Nov 22 midnight, Nov 22 13:30, Double 12, Lunar New Year's Eve,
+Chinese New Year's Day and the 48 solar terms of 2026 / 2027**. In the factory order, "This Year"
+is followed by New Year's Eve, New Year's Day and then the 48 solar terms (starting with 小寒).
 
 > Note: the entire "华都云境悦府" (Huadu Yunjiang Yuefu) countdown set, GTA6 and Double 11 were
 > removed and are no longer built in.
