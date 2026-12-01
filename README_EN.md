@@ -23,13 +23,20 @@ so you only need to glance at it to check how much time is left.
 
 ---
 
-## Current Version & Recent Updates (v1.0.0.70)
+## Current Version & Recent Updates (v1.0.0.71)
 
-> Latest version: **v1.0.0.70** (versionCode 210). Download the latest APK from
+> Latest version: **v1.0.0.71** (versionCode 211). Download the latest APK from
 > [Releases](https://github.com/baigao110/daojishi/releases/latest) and install directly.
 
-What changed in v1.0.0.70:
+What changed in v1.0.0.71:
 
+- **Year in the note and name updates on rollover**: all 48 solar-term countdowns plus New Year's Eve
+  and Chinese New Year's Day now refresh the year in both their note and their title when they roll
+  into the next year (e.g. "2026年小寒倒计时 / 距离2026年小寒…" becomes "2027年小寒倒计时 /
+  距离2027年小寒…"). New Year's Eve and New Year's Day gain the year in their names too. The card,
+  the edit screen and the floating window share the same data, so all of them change together.
+- **Your own text is kept**: titles and notes you edited yourself are never overwritten — only the
+  factory title, the default note (or a note still carrying the old year) is updated.
 - **New Year's Eve and New Year's Day moved up**: they now sit immediately after "This Year" and
   before the 48 solar terms (starting with 小寒). Factory order: every minute → … → Double 12 →
   This Year → New Year's Eve → New Year's Day → 48 solar terms. Upgrades and devices with a custom
