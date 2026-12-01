@@ -67,9 +67,9 @@ class MainActivity : Activity() {
     private lateinit var orderPrefs: SharedPreferences
 
     /**
-     * 内置小倒计时的出厂顺序（越靠前走得越少）：2026/2027 二十四节气 48 档 →
-     * 每分钟、每5分钟、每10分钟、每半小时、每小时、当日 → 每周 → 当月 →
-     * 11/22零点 → 11/22下午1点半 → 双12 → 今年。
+     * 内置小倒计时的出厂顺序（越靠前走得越少）：每分钟 → 每5分钟、每10分钟、每半小时、
+     * 每小时、当日 → 每周 → 当月 → 11/22零点 → 11/22下午1点半 → 双12 → 今年 →
+     * 2026/2027 二十四节气 48 档 → 除夕 → 春节初一。
      * ⚠️ v1.0.0.65：GTA6 与双11 两档整体下线、不可找回（见 purgeRetiredBuiltIns）。
      * ⚠️ v154 把 v151 那批（每2~9分钟、每2~23 小时，共 29 个档）整个下线了：出厂顺序与
      *    「倒计时类型」里都摘掉，老数据里的那几十条由 dropRetiredSteps() 启动即清。
@@ -80,9 +80,9 @@ class MainActivity : Activity() {
      * 在「找回小内置」里点「主界面默认排序」即可。
      */
     private val defaultBuiltInOrder: List<Int> =
-        // v1.0.0.67：2026 + 2027 二十四节气共 48 档排在最前（按交节时间先后），
-        // 其余内置项顺序照旧；新档随 APK 出厂，由 ensureFreshBuiltIns 强制补回。
-        (BuiltIn.JIEQI_2026_FIRST..BuiltIn.JIEQI_2027_LAST).toList() + listOf(
+        // v1.0.0.67（208）：常规档照旧在前，「今年倒计时」之后依次是 2026 / 2027 二十四节气
+        // 48 档（按交节先后）、除夕、春节初一；新档随 APK 出厂，由 ensureFreshBuiltIns 强制补回。
+        listOf(
             BuiltIn.MINUTE,
             BuiltIn.FIVE_MIN,
             BuiltIn.TEN_MIN, BuiltIn.HALF_HOUR, BuiltIn.HOUR,
@@ -90,6 +90,8 @@ class MainActivity : Activity() {
             BuiltIn.NOV22, BuiltIn.NOV22_1330,  // v199：当月之后；v1.0.0.65 起 GTA6 / 双11 已下线
             BuiltIn.DOUBLE_12,
             BuiltIn.YEAR  // v165：今年倒计时
+        ) + (BuiltIn.JIEQI_2026_FIRST..BuiltIn.JIEQI_2027_LAST).toList() + listOf(
+            BuiltIn.CHUXI, BuiltIn.SPRING_FESTIVAL  // v208：除夕 / 春节初一，紧跟节气、都在今年后面
         )
 
     /**
@@ -111,7 +113,10 @@ class MainActivity : Activity() {
         BuiltIn.YEAR to "距离今年结束",
     ) + (BuiltIn.JIEQI_2026_FIRST..BuiltIn.JIEQI_2027_LAST).map { t ->
         t to "距离${BuiltIn.jieqiText(t)}"
-    }
+    } + listOf(
+        BuiltIn.CHUXI to "距离除夕（农历腊月最后一天）",
+        BuiltIn.SPRING_FESTIVAL to "距离春节初一（农历正月初一）"
+    )
     ).associate { it.first to Pair(BuiltIn.nameOf(it.first), it.second) }
 
     // 多选删除
@@ -479,7 +484,7 @@ class MainActivity : Activity() {
     private fun ensureBuiltInTimers(): Boolean {
         // 新补的内置项一律插到列表最前面，所以按出厂顺序「倒着」补：
         // 最后一个今年先插、第一个每分钟最后插，补完列表里内置项的顺序正好是
-        // 出厂顺序（见 defaultBuiltInOrder）：2026/2027 二十四节气 → 每分钟 → 每5/10分钟 → 每半小时 → 每小时 → 当日 → 每周 → 当月 → 11/22零点 → 11/22下午1点半 → 双12 → 今年
+        // 出厂顺序（见 defaultBuiltInOrder）：每分钟 → 每5/10分钟 → 每半小时 → 每小时 → 当日 → 每周 → 当月 → 11/22零点 → 11/22下午1点半 → 双12 → 今年 → 2026/2027 二十四节气 48 档 → 除夕 → 春节初一
         var added = false
         for (t in defaultBuiltInOrder.reversed()) {
             val info = builtInInfo[t] ?: continue
@@ -1694,13 +1699,15 @@ class MainActivity : Activity() {
                 }
             }
         }
-        // v1.0.0.67：存过自定义排序的老设备，新加的节气档会被「补齐」甩到队尾；
-        // 把它们按出厂顺序放回最前，与新装 / 升级（新档插在列表头）看到的顺序一致。
+        // v1.0.0.67（208）：存过自定义排序的老设备，48 节气 + 除夕 / 春节档会被「补齐」甩到队尾；
+        // 把它们按出厂顺序整体插到「今年倒计时」后面，与新装 / 升级看到的顺序一致。
         if (custom.isNotEmpty()) {
-            val jieqi = m.filter { BuiltIn.isJieqi(it) }
-            if (jieqi.isNotEmpty() && jieqi.first() != m.first()) {
-                m.removeAll(jieqi)
-                m.addAll(0, jieqi)
+            val tail = m.filter { BuiltIn.isJieqi(it) || BuiltIn.isLunarNewYear(it) }
+            val yearAt = m.indexOf(BuiltIn.YEAR)
+            if (tail.isNotEmpty() && yearAt >= 0 && tail.first() != m.getOrNull(yearAt + 1)) {
+                m.removeAll(tail)
+                var at = m.indexOf(BuiltIn.YEAR) + 1
+                for (t in tail) { m.add(at, t); at++ }
             }
         }
         return m
