@@ -23,13 +23,18 @@ so you only need to glance at it to check how much time is left.
 
 ---
 
-## Current Version & Recent Updates (v1.0.0.68)
+## Current Version & Recent Updates (v1.0.0.69)
 
-> Latest version: **v1.0.0.68** (versionCode 208). Download the latest APK from
+> Latest version: **v1.0.0.69** (versionCode 209). Download the latest APK from
 > [Releases](https://github.com/baigao110/daojishi/releases/latest) and install directly.
 
-What changed in v1.0.0.68:
+What changed in v1.0.0.69:
 
+- **Solar-term titles follow the year**: when one of the 48 solar-term countdowns rolls into the
+  next year, the year in its title updates automatically (e.g. "2026年小寒倒计时" becomes
+  "2027年小寒倒计时") on both the card and the floating window; names you edited yourself are kept.
+- **New Year's Eve and New Year's Day stay in place**: right after the 48 solar terms and after
+  "This Year", including on devices with a custom order.
 - **All 48 solar-term countdowns moved**: the 48 entries for 2026 / 2027 no longer sit at the top of
   the list; they now come right after the "This Year" countdown, in solar-term order.
 - **Added Lunar New Year's Eve and Chinese New Year's Day**: both follow the 48 solar terms and also
