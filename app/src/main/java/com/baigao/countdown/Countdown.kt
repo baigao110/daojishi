@@ -1,6 +1,7 @@
 package com.baigao.countdown
 
 import java.util.Calendar
+import java.util.TimeZone
 import java.util.UUID
 
 /**
@@ -111,6 +112,68 @@ object BuiltIn {
     // 出厂顺序：当月 → 11月22日零点 → 11月22日下午1点半 → 双12 → 今年（GTA6 / 双11 已于 v1.0.0.65 下线）。
     const val NOV22 = 57
     const val NOV22_1330 = 58
+    // ---- v1.0.0.67：中国农历二十四节气（2026 + 2027 各 24 档，编号只末尾追加、绝不回收）----
+    // 每档与普通倒计时完全同款：11 种显示模式全开、可改名/色/动画/备注/提示音、悬浮窗同步；
+    // 日子定死不滚动（目标为该节气的精确交节时刻，北京时间），跨过之后停在 0、不自动删除。
+    const val JIEQI_2026_FIRST = 59
+    const val JIEQI_2026_LAST = 82
+    const val JIEQI_2027_FIRST = 83
+    const val JIEQI_2027_LAST = 106
+
+    /** 是不是二十四节气档（2026 / 2027 共 48 档）。 */
+    fun isJieqi(type: Int): Boolean = type in JIEQI_2026_FIRST..JIEQI_2027_LAST
+
+    private val JIEQI_NAMES = arrayOf(
+        "小寒", "大寒", "立春", "雨水", "惊蛰", "春分", "清明", "谷雨",
+        "立夏", "小满", "芒种", "夏至", "小暑", "大暑", "立秋", "处暑",
+        "白露", "秋分", "寒露", "霜降", "立冬", "小雪", "大雪", "冬至"
+    )
+
+    /** 交节时刻（北京时间 UTC+8）：月、日、时、分；2026 前 24 项、2027 后 24 项。 */
+    private val JIEQI_TIMES = arrayOf(
+        // 2026：紫金山天文台 2026-01-03 权威发布，精确到分
+        intArrayOf(1, 5, 16, 23), intArrayOf(1, 20, 9, 45),
+        intArrayOf(2, 4, 4, 2), intArrayOf(2, 18, 23, 52),
+        intArrayOf(3, 5, 21, 59), intArrayOf(3, 20, 22, 46),
+        intArrayOf(4, 5, 2, 40), intArrayOf(4, 20, 9, 39),
+        intArrayOf(5, 5, 19, 49), intArrayOf(5, 21, 8, 37),
+        intArrayOf(6, 5, 23, 48), intArrayOf(6, 21, 16, 25),
+        intArrayOf(7, 7, 9, 57), intArrayOf(7, 23, 3, 13),
+        intArrayOf(8, 7, 19, 43), intArrayOf(8, 23, 10, 19),
+        intArrayOf(9, 7, 22, 41), intArrayOf(9, 23, 8, 5),
+        intArrayOf(10, 8, 14, 29), intArrayOf(10, 23, 17, 38),
+        intArrayOf(11, 7, 17, 52), intArrayOf(11, 22, 15, 23),
+        intArrayOf(12, 7, 10, 53), intArrayOf(12, 22, 4, 50),
+        // 2027：多份万年历交叉核对一致的分钟值
+        intArrayOf(1, 5, 22, 10), intArrayOf(1, 20, 15, 30),
+        intArrayOf(2, 4, 9, 46), intArrayOf(2, 19, 5, 33),
+        intArrayOf(3, 6, 3, 40), intArrayOf(3, 21, 4, 25),
+        intArrayOf(4, 5, 8, 18), intArrayOf(4, 20, 15, 18),
+        intArrayOf(5, 6, 1, 25), intArrayOf(5, 21, 14, 18),
+        intArrayOf(6, 6, 5, 26), intArrayOf(6, 21, 22, 11),
+        intArrayOf(7, 7, 15, 37), intArrayOf(7, 23, 9, 5),
+        intArrayOf(8, 8, 1, 27), intArrayOf(8, 23, 16, 14),
+        intArrayOf(9, 8, 4, 28), intArrayOf(9, 23, 14, 2),
+        intArrayOf(10, 8, 20, 17), intArrayOf(10, 23, 23, 33),
+        intArrayOf(11, 7, 23, 39), intArrayOf(11, 22, 21, 16),
+        intArrayOf(12, 7, 16, 38), intArrayOf(12, 22, 10, 42)
+    )
+
+    /** 某节气档在时刻表里的下标（0~23 = 2026，24~47 = 2027）。 */
+    private fun jieqiIndex(type: Int): Int =
+        if (type <= JIEQI_2026_LAST) type - JIEQI_2026_FIRST
+        else type - JIEQI_2027_FIRST + 24
+
+    /** 节气档的「年月日 时分」文案，卡片备注与出厂备注共用。 */
+    fun jieqiText(type: Int): String {
+        if (!isJieqi(type)) return ""
+        val i = jieqiIndex(type)
+        val t = JIEQI_TIMES[i]
+        val year = if (i < 24) 2026 else 2027
+        val hh = if (t[2] < 10) "0${t[2]}" else "${t[2]}"
+        val mm = if (t[3] < 10) "0${t[3]}" else "${t[3]}"
+        return "${year}年${JIEQI_NAMES[i % 24]}（${t[0]}月${t[1]}日 ${hh}:${mm}）"
+    }
 
     /**
      * 固定目标时间的内置项（不随日期滚动）：返回 epoch 毫秒；滚动型内置项返回 null。
@@ -118,6 +181,16 @@ object BuiltIn {
      * 保证与列表中其它倒计时一样对齐整秒，走秒完全同步。
      */
     fun fixedTargetMillis(type: Int): Long? {
+        // 节气是北京时间的天文瞬间：用固定 UTC+8 构造，设备处于其它时区时也对应同一时刻。
+        if (isJieqi(type)) {
+            val i = jieqiIndex(type)
+            val t = JIEQI_TIMES[i]
+            val cal = Calendar.getInstance(TimeZone.getTimeZone("GMT+08:00"))
+            cal.clear()
+            cal.set(if (i < 24) 2026 else 2027, t[0] - 1, t[1], t[2], t[3], 0)
+            cal.set(Calendar.MILLISECOND, 0)
+            return cal.timeInMillis
+        }
         val cal = Calendar.getInstance()
         cal.clear()
         when (type) {
@@ -154,7 +227,8 @@ object BuiltIn {
         type != HUADU_12 && type != HUADU_13 && type != HUADU_14 &&
         type != HUADU_21 && type != HUADU_28 &&
         type != NOV22 && type != NOV22_1330 &&
-        type != DOUBLE_12  // v203：固定目标，归零即删，不再接下一年
+        type != DOUBLE_12 &&  // v203：固定目标，归零即删，不再接下一年
+        !isJieqi(type)  // v1.0.0.67：节气是定死的交节时刻，不滚动
 
     /** 是否为「正计时」内置项（华都云境悦府购买正计时）：方向与普通倒计时相反，显示「自起点至今已过去多久」。 */
     fun isCountUp(type: Int): Boolean = type == HUADU_BUY
@@ -238,6 +312,10 @@ object BuiltIn {
         NOV22 -> "11月22日零点倒计时"
         NOV22_1330 -> "11月22日下午1点半倒计时"
         HUADU_BUY -> "华都云境悦府购买正计时"
+        in JIEQI_2026_FIRST..JIEQI_2026_LAST ->
+            "2026年${JIEQI_NAMES[type - JIEQI_2026_FIRST]}倒计时"
+        in JIEQI_2027_FIRST..JIEQI_2027_LAST ->
+            "2027年${JIEQI_NAMES[type - JIEQI_2027_FIRST]}倒计时"
         else -> "内置倒计时"
     }
 }
@@ -790,7 +868,8 @@ object CountdownFormatter {
             builtIn != BuiltIn.YEAR &&  // v165：今年最长 365 天，「周」那截有数，与每月那档同待遇
             builtIn != BuiltIn.DOUBLE_11 && builtIn != BuiltIn.DOUBLE_12 &&  // 双12 固定到 12/12，「周」那截有数
             builtIn != BuiltIn.NOV22 && builtIn != BuiltIn.NOV22_1330 &&  // v199：11/22 两档还有几天，「周」那截有数，与 GTA6 同款
-            builtIn != BuiltIn.HUADU_BUY  // v177：正计时同款（周那截有数）
+            builtIn != BuiltIn.HUADU_BUY &&  // v177：正计时同款（周那截有数）
+            !BuiltIn.isJieqi(builtIn)  // v1.0.0.67：节气最长近一年，与普通倒计时一样 11 档全开
         ) {
             blocked.add(MODE_WEEK)
             blocked.add(MODE_WEEK_DAY_HMS)
