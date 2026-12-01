@@ -67,8 +67,9 @@ class MainActivity : Activity() {
     private lateinit var orderPrefs: SharedPreferences
 
     /**
-     * 内置小倒计时的出厂顺序（越靠前走得越少）：每分钟、每5分钟、每10分钟、每半小时、
-     * 每小时、当日 → 每周 → 当月 → 11/22零点 → 11/22下午1点半 → 双12 → 今年。
+     * 内置小倒计时的出厂顺序（越靠前走得越少）：2026/2027 二十四节气 48 档 →
+     * 每分钟、每5分钟、每10分钟、每半小时、每小时、当日 → 每周 → 当月 →
+     * 11/22零点 → 11/22下午1点半 → 双12 → 今年。
      * ⚠️ v1.0.0.65：GTA6 与双11 两档整体下线、不可找回（见 purgeRetiredBuiltIns）。
      * ⚠️ v154 把 v151 那批（每2~9分钟、每2~23 小时，共 29 个档）整个下线了：出厂顺序与
      *    「倒计时类型」里都摘掉，老数据里的那几十条由 dropRetiredSteps() 启动即清。
@@ -78,21 +79,24 @@ class MainActivity : Activity() {
      * 所以「自定义排序」怎么拖都不会污染默认顺序 —— 想回到出厂顺序，
      * 在「找回小内置」里点「主界面默认排序」即可。
      */
-    private val defaultBuiltInOrder = listOf(
-        BuiltIn.MINUTE,
-        BuiltIn.FIVE_MIN,
-        BuiltIn.TEN_MIN, BuiltIn.HALF_HOUR, BuiltIn.HOUR,
-        BuiltIn.DAY, BuiltIn.WEEK, BuiltIn.MONTH,
-        BuiltIn.NOV22, BuiltIn.NOV22_1330,  // v199：当月之后；v1.0.0.65 起 GTA6 / 双11 已下线
-        BuiltIn.DOUBLE_12,
-        BuiltIn.YEAR  // v165：今年倒计时
-    )
+    private val defaultBuiltInOrder: List<Int> =
+        // v1.0.0.67：2026 + 2027 二十四节气共 48 档排在最前（按交节时间先后），
+        // 其余内置项顺序照旧；新档随 APK 出厂，由 ensureFreshBuiltIns 强制补回。
+        (BuiltIn.JIEQI_2026_FIRST..BuiltIn.JIEQI_2027_LAST).toList() + listOf(
+            BuiltIn.MINUTE,
+            BuiltIn.FIVE_MIN,
+            BuiltIn.TEN_MIN, BuiltIn.HALF_HOUR, BuiltIn.HOUR,
+            BuiltIn.DAY, BuiltIn.WEEK, BuiltIn.MONTH,
+            BuiltIn.NOV22, BuiltIn.NOV22_1330,  // v199：当月之后；v1.0.0.65 起 GTA6 / 双11 已下线
+            BuiltIn.DOUBLE_12,
+            BuiltIn.YEAR  // v165：今年倒计时
+        )
 
     /**
      * 内置项的名字 / 默认备注，按类型索引（顺序单独由 defaultBuiltInOrder 管）。
      * 名字一律取 BuiltIn.nameOf() —— 卡片、下拉框、恢复内置对话框三处不会各写一份编错。
      */
-    private val builtInInfo = listOf(
+    private val builtInInfo = (listOf(
         BuiltIn.MINUTE to "距离本分钟结束",
         BuiltIn.FIVE_MIN to "距离本5分钟结束",
         BuiltIn.TEN_MIN to "距离本10分钟结束",
@@ -105,6 +109,9 @@ class MainActivity : Activity() {
         BuiltIn.NOV22_1330 to "距离2026年11月22日13点30分",
         BuiltIn.DOUBLE_12 to "距离双12（12月12日 0点整）",
         BuiltIn.YEAR to "距离今年结束",
+    ) + (BuiltIn.JIEQI_2026_FIRST..BuiltIn.JIEQI_2027_LAST).map { t ->
+        t to "距离${BuiltIn.jieqiText(t)}"
+    }
     ).associate { it.first to Pair(BuiltIn.nameOf(it.first), it.second) }
 
     // 多选删除
@@ -472,7 +479,7 @@ class MainActivity : Activity() {
     private fun ensureBuiltInTimers(): Boolean {
         // 新补的内置项一律插到列表最前面，所以按出厂顺序「倒着」补：
         // 最后一个今年先插、第一个每分钟最后插，补完列表里内置项的顺序正好是
-        // 出厂顺序（见 defaultBuiltInOrder）：每分钟 → 每5/10分钟 → 每半小时 → 每小时 → 当日 → 每周 → 当月 → 11/22零点 → 11/22下午1点半 → 双12 → 今年
+        // 出厂顺序（见 defaultBuiltInOrder）：2026/2027 二十四节气 → 每分钟 → 每5/10分钟 → 每半小时 → 每小时 → 当日 → 每周 → 当月 → 11/22零点 → 11/22下午1点半 → 双12 → 今年
         var added = false
         for (t in defaultBuiltInOrder.reversed()) {
             val info = builtInInfo[t] ?: continue
@@ -1687,6 +1694,15 @@ class MainActivity : Activity() {
                 }
             }
         }
+        // v1.0.0.67：存过自定义排序的老设备，新加的节气档会被「补齐」甩到队尾；
+        // 把它们按出厂顺序放回最前，与新装 / 升级（新档插在列表头）看到的顺序一致。
+        if (custom.isNotEmpty()) {
+            val jieqi = m.filter { BuiltIn.isJieqi(it) }
+            if (jieqi.isNotEmpty() && jieqi.first() != m.first()) {
+                m.removeAll(jieqi)
+                m.addAll(0, jieqi)
+            }
+        }
         return m
     }
 
@@ -1730,7 +1746,7 @@ class MainActivity : Activity() {
         Toast.makeText(
             this,
             if (isDefault)
-                "小内置已经回到出厂顺序（每分钟开头，今年收尾）"
+                "小内置已经回到出厂顺序（24节气在前，每分钟开头，今年收尾）"
             else
                 "小内置现在是：\n$names",
             Toast.LENGTH_LONG
