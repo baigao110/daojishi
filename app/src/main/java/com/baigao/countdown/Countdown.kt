@@ -241,6 +241,26 @@ object BuiltIn {
         if (type <= JIEQI_2026_LAST) type - JIEQI_2026_FIRST
         else type - JIEQI_2027_FIRST + 24
 
+    /**
+     * v1.0.0.69：节气标题里的年份取「当前目标时刻」所在的公历年份（北京时间），
+     * 这样归零跳到下一年的同一节气后，标题年份会跟着目标一起变，不会永远停在出厂那年。
+     * targetMillis <= 0（老数据 / 仅按类型问名字）时退回 2026 / 2027 的出厂年份。
+     */
+    fun jieqiYear(type: Int, targetMillis: Long = 0L): Int {
+        if (targetMillis > 0) {
+            val cal = Calendar.getInstance(TimeZone.getTimeZone("GMT+08:00"))
+            cal.timeInMillis = targetMillis
+            return cal.get(Calendar.YEAR)
+        }
+        return if (type <= JIEQI_2026_LAST) 2026 else 2027
+    }
+
+    /** v1.0.0.69：按目标时刻生成节气标题，如「2027年小寒倒计时」。 */
+    fun jieqiTitle(type: Int, targetMillis: Long = 0L): String {
+        if (!isJieqi(type)) return ""
+        return "${jieqiYear(type, targetMillis)}年${JIEQI_NAMES[jieqiIndex(type) % 24]}倒计时"
+    }
+
     /** 节气档的「年月日 时分」文案，卡片备注与出厂备注共用。 */
     fun jieqiText(type: Int): String {
         if (!isJieqi(type)) return ""
@@ -363,7 +383,8 @@ object BuiltIn {
     }
 
     /** 内置类型的展示名：卡片标题、下拉框、恢复内置对话框共用这一份，别在各处各写一遍。 */
-    fun nameOf(type: Int): String = when (type) {
+    /** targetMillis 传入时，节气档按目标年份生成标题（v1.0.0.69 跳年自动改标题年份）。 */
+    fun nameOf(type: Int, targetMillis: Long = 0L): String = when (type) {
         NONE -> "普通倒计时"
         DAY -> "当日倒计时"
         MONTH -> "当月倒计时"
@@ -421,10 +442,9 @@ object BuiltIn {
         NOV22 -> "11月22日零点倒计时"
         NOV22_1330 -> "11月22日下午1点半倒计时"
         HUADU_BUY -> "华都云境悦府购买正计时"
-        in JIEQI_2026_FIRST..JIEQI_2026_LAST ->
-            "2026年${JIEQI_NAMES[type - JIEQI_2026_FIRST]}倒计时"
+        in JIEQI_2026_FIRST..JIEQI_2026_LAST,
         in JIEQI_2027_FIRST..JIEQI_2027_LAST ->
-            "2027年${JIEQI_NAMES[type - JIEQI_2027_FIRST]}倒计时"
+            jieqiTitle(type, targetMillis)
         CHUXI -> "除夕倒计时"
         SPRING_FESTIVAL -> "春节初一倒计时"
         else -> "内置倒计时"
@@ -524,7 +544,23 @@ data class Countdown(
         val fixed = BuiltIn.fixedTargetMillis(builtIn)
         if (fixed != null) {
             if (fixed == targetTime) return false
+            val oldTarget = targetTime
             targetTime = fixed
+            // v1.0.0.69：节气归零跳到下一年时，标题里的年份跟着新目标一起改。
+            // 用户自己起的名字不动：只有出厂名（或仍以旧年份开头的名字）才换年份。
+            if (BuiltIn.isJieqi(builtIn)) {
+                val oldYear = BuiltIn.jieqiYear(builtIn, oldTarget)
+                val newYear = BuiltIn.jieqiYear(builtIn, fixed)
+                if (oldYear != newYear) {
+                    val oldPrefix = "${oldYear}年"
+                    val newPrefix = "${newYear}年"
+                    title = when {
+                        title.isBlank() -> BuiltIn.jieqiTitle(builtIn, fixed)
+                        title.startsWith(oldPrefix) -> newPrefix + title.removePrefix(oldPrefix)
+                        else -> title
+                    }
+                }
+            }
             return true
         }
         val cal = Calendar.getInstance()
