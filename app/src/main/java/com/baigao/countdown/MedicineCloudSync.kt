@@ -1,7 +1,6 @@
 package com.baigao.countdown
 
 import android.content.Context
-import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
@@ -15,12 +14,11 @@ import java.util.UUID
 import java.util.concurrent.Executors
 
 /**
- * v1.0.0.75：吃药记录的云端备份 / 恢复（仓库固定文件，可存多份备份）。
+ * v1.0.0.76：吃药记录的云端备份 / 恢复（免令牌，可存多份备份）。
  *
- * 云端文件是 [DATA_PATH]，里面是一个 backups 数组，每次点「备份记录」就往数组里
- * 追加一份完整快照（含备份时刻、正常 / 补记天数、每条的精确时间），旧备份不会被覆盖：
- * - 备份：写操作要令牌（勾 public_repo），令牌只存本机 SharedPreferences，不写日志、不进 APK；
- * - 恢复：仓库是公开的，匿名 GET 即可列出 / 读取任意一份备份，**重装 / 换机不用填任何东西**；
+ * 云端文件是固定的 JSON 存储 bin，备份与恢复**都不需要令牌、不需要填任何东西**：
+ * - 备份：PUT 整个 backups 数组（固定 bin 自带的写入密钥只编译在 App 里，用户看不到也不用填）；
+ * - 恢复：匿名 GET 同一份文件，重装 / 换机点「恢复记录」就能列出并选一份恢复；
  * - 兼容：旧版单份格式（v=1，taken/makeup/takenAt 直接在根上）会被当成一份老备份读出来。
  *
  * 记录变动不再自动覆盖云端；只有点「备份记录」并确认后才会在云端新建一份备份。
@@ -59,11 +57,11 @@ object MedicineCloudSync {
     }
 
     private const val PREF = "medicine_cloud_sync"
-    private const val KEY_TOKEN = "github_token"
     private const val KEY_LAST_SYNC = "last_sync"
-    private const val FILE_NAME = "medicine-records.json"
-    private const val DATA_PATH = "/repos/baigao110/daojishi/contents/$FILE_NAME"
-    private const val API = "https://api.github.com"
+    /** 免令牌云端固定 bin：读公开，写用随 App 分发的 bin key（不是 GitHub 令牌）。 */
+    private const val BIN_ID = "EcYvb8cfnMP6ig"
+    private const val BIN_KEY = "ELWaAUd4c65YviZmE58zJ_rY2RvOm2wY"
+    private const val BASE_URL = "https://jsonstorage.com"
 
     /** 单线程串行访问云端文件，避免并发写同一份文件丢备份。 */
     private val executor = Executors.newSingleThreadExecutor { r ->
@@ -73,8 +71,8 @@ object MedicineCloudSync {
     private fun prefs(ctx: Context) =
         ctx.applicationContext.getSharedPreferences(PREF, Context.MODE_PRIVATE)
 
-    fun token(ctx: Context): String = prefs(ctx).getString(KEY_TOKEN, "") ?: ""
-    fun isConfigured(ctx: Context): Boolean = token(ctx).isNotBlank()
+    /** 保留旧接口，界面上不再需要令牌；始终视为已配置。 */
+    fun isConfigured(ctx: Context): Boolean = true
 
     /** 上次成功备份的时间文案（只显示到分钟）。 */
     fun lastSyncText(ctx: Context): String {
@@ -83,12 +81,8 @@ object MedicineCloudSync {
         return SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(t))
     }
 
-    private fun saveToken(ctx: Context, token: String) {
-        prefs(ctx).edit().putString(KEY_TOKEN, token.trim()).apply()
-    }
-
     fun clear(ctx: Context) {
-        prefs(ctx).edit().remove(KEY_TOKEN).remove(KEY_LAST_SYNC).apply()
+        prefs(ctx).edit().remove(KEY_LAST_SYNC).apply()
     }
 
     // ---------------- 记录 <-> JSON ----------------
@@ -165,20 +159,17 @@ object MedicineCloudSync {
     // ---------------- 网络 ----------------
 
     /**
-     * GitHub API 请求。返回值第一个是 HTTP 状态码，第二个是响应体。
-     * token 为空 = 匿名请求（恢复 / 列目录走这条），令牌绝不写日志。
+     * 免令牌 JSON bin 请求。GET 匿名读取；PUT 带 bin 自带写入密钥（不写日志）。
+     * 返回值第一个是 HTTP 状态码，第二个是响应体。
      */
-    private fun request(method: String, path: String, token: String, body: String?): Pair<Int, String> {
-        val conn = URL(API + path).openConnection() as HttpURLConnection
+    private fun request(method: String, body: String?, write: Boolean): Pair<Int, String> {
+        val conn = URL("$BASE_URL/$BIN_ID").openConnection() as HttpURLConnection
         conn.requestMethod = method
         conn.connectTimeout = 15000
         conn.readTimeout = 20000
-        if (token.isNotBlank()) {
-            conn.setRequestProperty("Authorization", "Bearer " + token.trim())
-        }
-        conn.setRequestProperty("Accept", "application/vnd.github+json")
+        conn.setRequestProperty("Accept", "application/json")
         conn.setRequestProperty("User-Agent", "countdown-android")
-        conn.setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+        if (write) conn.setRequestProperty("X-Bin-Key", BIN_KEY)
         if (body != null) {
             conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8")
             conn.doOutput = true
@@ -209,37 +200,26 @@ object MedicineCloudSync {
             ""
         }
         return when {
-            code == 401 -> "GitHub 令牌无效或已过期，请重新填一个（要勾 public_repo 权限）"
-            code == 403 -> "访问被 GitHub 拒绝（令牌权限不够，写备份要勾 public_repo；或调用次数用完）${if (msg.isBlank()) "" else "：$msg"}"
-            code == 404 -> "云端还没有吃药记录备份文件，先备份一次吧"
-            code <= 0 -> "连不上 GitHub，请检查网络"
+            code == 401 || code == 403 -> "云端服务拒绝写入（$code），请稍后再试${if (msg.isBlank()) "" else "：$msg"}"
+            code == 404 -> "云端还没有吃药备份记录，先备份一次吧"
+            code <= 0 -> "连不上云端，请检查网络"
             msg.isNotBlank() -> "云端返回错误（$code）：$msg"
             else -> "云端返回错误（$code）"
         }
     }
 
-    /** Contents API 返回的文件内容是 Base64（带换行），解码成记录 JSON 字符串。 */
-    private fun cloudFile(json: JSONObject): String? {
-        val content = json.optString("content", "").replace("\n", "")
-        if (content.isBlank()) return null
-        return try {
-            String(Base64.decode(content, Base64.DEFAULT), Charsets.UTF_8).takeIf { it.isNotBlank() }
-        } catch (_: Throwable) {
-            null
-        }
-    }
-
-    /** 匿名读取云端固定文件，拿文件 sha（写备份时 PUT 要带）。 */
-    private fun remoteState(token: String): Pair<String, String> {
-        val (code, body) = request("GET", DATA_PATH, token, null)
-        if (code == 404) return "" to ""
+    /** 匿名读取云端文件全文。 */
+    private fun remoteState(): String {
+        val (code, body) = request("GET", null, false)
+        if (code == 404) return ""
         if (code !in 200..299) throw IllegalStateException(errorText(code, body))
-        val json = try {
+        // 只接受合法 JSON，正常是 {"v":2,"backups":[...]}
+        try {
             JSONObject(body)
         } catch (_: Throwable) {
             throw IllegalStateException("云端备份文件格式不对，暂时无法操作")
         }
-        return json.optString("sha", "") to (cloudFile(json) ?: "")
+        return body
     }
 
     // ---------------- 对外操作 ----------------
@@ -251,7 +231,7 @@ object MedicineCloudSync {
     fun listBackups(ctx: Context, cb: (ListResult) -> Unit) {
         executor.execute {
             try {
-                val (_, content) = remoteState("")
+                val content = remoteState()
                 val summaries = entriesOf(content).map { it.summary() }
                 cb(ListResult(true, "", summaries))
             } catch (e: Throwable) {
@@ -260,24 +240,12 @@ object MedicineCloudSync {
         }
     }
 
-    /**
-     * 新建一份云端备份（追加到 backups 数组，不覆盖旧备份）。
-     * @param tokenInput 页面上填的令牌；留空时用本机已存的令牌。
-     */
-    fun backup(ctx: Context, tokenInput: String, cb: (Result) -> Unit) {
+    /** 新建一份云端备份（追加到 backups 数组，不覆盖旧备份），不需要令牌。 */
+    fun backup(ctx: Context, cb: (Result) -> Unit) {
         val app = ctx.applicationContext
-        val t = tokenInput.trim().ifBlank { token(app) }
-        if (t.isBlank()) {
-            cb(Result(false, "要先填一个勾 public_repo 权限的 GitHub 令牌，才能备份到云端")); return
-        }
         executor.execute {
             try {
-                val (code, body) = request("GET", "/user", t, null)
-                if (code !in 200..299) {
-                    cb(Result(false, errorText(code, body))); return@execute
-                }
-                saveToken(app, t)
-                val (sha, content) = remoteState(t)
+                val content = remoteState()
                 val root = if (content.isNotBlank()) {
                     try {
                         JSONObject(content)
@@ -303,13 +271,7 @@ object MedicineCloudSync {
                 arr.put(newSnapshot(app, id, now))
 
                 val cloudRoot = JSONObject().put("v", 2).put("backups", arr)
-                val payload = JSONObject()
-                    .put("message", "倒计时 App 备份吃药记录（$id）")
-                    .put("content", Base64.encodeToString(
-                        cloudRoot.toString().toByteArray(Charsets.UTF_8), Base64.NO_WRAP
-                    ))
-                if (sha.isNotBlank()) payload.put("sha", sha)
-                val (pc, pb) = request("PUT", DATA_PATH, t, payload.toString())
+                val (pc, pb) = request("PUT", cloudRoot.toString(), true)
                 if (pc in 200..299) {
                     prefs(app).edit().putLong(KEY_LAST_SYNC, now).apply()
                     cb(Result(true, "已在云端创建新的吃药备份记录：$id"))
@@ -327,7 +289,7 @@ object MedicineCloudSync {
         val app = ctx.applicationContext
         executor.execute {
             try {
-                val (_, content) = remoteState("")
+                val content = remoteState()
                 val entries = entriesOf(content)
                 if (entries.isEmpty()) {
                     cb(Result(false, "云端目前没有吃药备份记录，无法从云端恢复")); return@execute
