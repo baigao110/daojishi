@@ -23,13 +23,19 @@ so you only need to glance at it to check how much time is left.
 
 ---
 
-## Current Version & Recent Updates (v1.0.0.71)
+## Current Version & Recent Updates (v1.0.0.72)
 
-> Latest version: **v1.0.0.71** (versionCode 211). Download the latest APK from
+> Latest version: **v1.0.0.72** (versionCode 212). Download the latest APK from
 > [Releases](https://github.com/baigao110/daojishi/releases/latest) and install directly.
 
-What changed in v1.0.0.71:
+What changed in v1.0.0.72:
 
+- **Cloud backup and restore for medicine records**: the medicine calendar now has a cloud sync
+  section. Enter a GitHub token with only the `gist` scope, tap "Create / Connect cloud", and save
+  the recovery code (a private Gist ID) it shows. Every take / undo / makeup entry is then uploaded
+  in the background. After reinstalling or switching phones, entering the same token and recovery
+  code restores the records automatically; manual "Restore from cloud" is available too. The token
+  stays on the device only — never logged and never bundled into the APK.
 - **Year in the note and name updates on rollover**: all 48 solar-term countdowns plus New Year's Eve
   and Chinese New Year's Day now refresh the year in both their note and their title when they roll
   into the next year (e.g. "2026年小寒倒计时 / 距离2026年小寒…" becomes "2027年小寒倒计时 /
@@ -147,6 +153,11 @@ Full update history: [Releases](https://github.com/baigao110/daojishi/releases).
   light red = missed, amber outline = today; future days cannot be recorded
   - Use the ‹ › arrows on top to change month; the bottom buttons record / undo today in one tap
   - Tap a past or today's cell to back-fill or undo a record
+- **Cloud backup (v1.0.0.72)**: enter a GitHub token (`gist` scope only) at the bottom of the medicine
+  calendar and tap "Create / Connect cloud", then save the recovery code it shows. Records are
+  uploaded automatically on every change; after a reinstall or on a new phone, entering the same
+  token and recovery code brings them back. Leaving the recovery code blank reuses a backup your
+  token created earlier.
 - **It keeps reminding after you exit / close the app** (four layers of protection):
   - ① System alarm clock (`setAlarmClock`): highest priority, survives battery saver (Doze) and
     needs no exact-alarm permission
@@ -346,6 +357,7 @@ CountdownAndroid/
 │  ├─ UpdateCheckJobService.kt  JobScheduler background check
 │  ├─ UpdateCheckReceiver.kt    AlarmManager background check (fallback)
 │  ├─ MedicineReminder.kt       Medicine reminder: toggle / time / records / alarms / notifications
+│  ├─ MedicineCloudSync.kt      Cloud backup of medicine records via a private GitHub Gist
 │  ├─ MedicineAlarmReceiver.kt  Medicine alarm: sends the notification when due, records on 「已吃药」
 │  ├─ MedicineCheckJobService.kt  Background inspection: remount alarms, fire missed reminders
 │  ├─ MedicineCalendarActivity.kt  Medicine calendar (month view of taken / missed, back-fillable)
