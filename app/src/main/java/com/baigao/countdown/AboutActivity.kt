@@ -50,21 +50,16 @@ class AboutActivity : Activity() {
     private lateinit var notifyFallbackBtn: Button
     private lateinit var disclaimerBtn: Button
     private lateinit var checkStateTv: TextView
-    private lateinit var updateModeDescTv: TextView
     private lateinit var updateModeSpinner: Spinner
     private lateinit var uiKeepSwitch: Switch
     private lateinit var floatKeepSwitch: Switch
     private lateinit var lockNotifySwitch: Switch
-    private lateinit var lockNotifyDescTv: TextView
     private lateinit var lockNotifyOpenBtn: Button
     private lateinit var lockTestBtn: Button
     private lateinit var lockStateTv: TextView
     private lateinit var lockKeepSwitch: Switch
-    private lateinit var lockKeepDescTv: TextView
     private lateinit var medicineResidentSwitch: Switch
-    private lateinit var medicineResidentDescTv: TextView
     private lateinit var timeFormatSpinner: Spinner
-    private lateinit var timeFormatDescTv: TextView
 
     /** 备注时间制式下拉框的两个候选项（下标即取值）。 */
     private val timeFormatOptions = arrayOf("24 小时制", "12 小时制")
@@ -100,19 +95,15 @@ class AboutActivity : Activity() {
         notifyCheckBtn = findViewById(R.id.notifyCheckBtn)
         notifyFallbackBtn = findViewById(R.id.notifyFallbackBtn)
         updateModeSpinner = findViewById(R.id.updateModeSpinner)
-        updateModeDescTv = findViewById(R.id.updateModeDescTv)
         checkStateTv = findViewById(R.id.checkStateTv)
         uiKeepSwitch = findViewById(R.id.uiKeepSwitch)
         floatKeepSwitch = findViewById(R.id.floatKeepSwitch)
         lockNotifySwitch = findViewById(R.id.lockNotifySwitch)
-        lockNotifyDescTv = findViewById(R.id.lockNotifyDescTv)
         lockNotifyOpenBtn = findViewById(R.id.lockNotifyOpenBtn)
         lockTestBtn = findViewById(R.id.lockTestBtn)
         lockStateTv = findViewById(R.id.lockStateTv)
         lockKeepSwitch = findViewById(R.id.lockKeepSwitch)
-        lockKeepDescTv = findViewById(R.id.lockKeepDescTv)
         medicineResidentSwitch = findViewById(R.id.medicineResidentSwitch)
-        medicineResidentDescTv = findViewById(R.id.medicineResidentDescTv)
         // 锁屏上看不到倒计时时的一键排障：国内 ROM 的「锁屏显示 / 静默通知」开关
         // 基本都藏在应用信息里，直接跳到本应用的应用信息页最省事。
         lockNotifyOpenBtn.setOnClickListener { openLockScreenNotifySettings() }
@@ -140,7 +131,6 @@ class AboutActivity : Activity() {
             refreshLockState()
         }
         timeFormatSpinner = findViewById(R.id.timeFormatSpinner)
-        timeFormatDescTv = findViewById(R.id.timeFormatDescTv)
         versionTv.text = "版本 v${UpdateManager.currentVersionName(this)}"
         // 「倒计时的项目主页」：复制具体网址到剪贴板并弹出浏览器选择（功能同前，仅文字改了）
         findViewById<TextView>(R.id.githubLinkTv).setOnClickListener {
@@ -295,7 +285,6 @@ class AboutActivity : Activity() {
                     Toast.LENGTH_SHORT
                 ).show()
             }
-            refreshLockKeepDesc()
         }
 
         // ---- 吃药常驻通知：开关控制吃药提醒是否在通知栏常驻一条状态通知 ----
@@ -410,34 +399,18 @@ class AboutActivity : Activity() {
         }
     }
 
-    /** 下拉框回填 + 下方说明：当前选中的用 ● 标出。 */
+    /** 下拉框回填当前选项；各模式说明已按清爽界面要求移除。 */
     private fun refreshUpdateMode() {
         if (!::updateModeSpinner.isInitialized) return
-        val m = UpdateManager.promptMode(this)
-        updateModeSpinner.setSelection(m.ordinal)
-        // 三种更新提示方式各自的行为含义
-        val sb = StringBuilder()
-        sb.append("更新提示方式（点上面的下拉框选择哦）：\n")
-        for (mode in UpdateManager.UpdatePromptMode.values()) {
-            val mark = if (mode == m) "● " else "○ "
-            sb.append(mark).append(mode.label).append("：").append(mode.desc).append("\n")
-        }
-        if (m == UpdateManager.UpdatePromptMode.AUTO && UpdateManager.hasSuspiciousAccessibility(this)) {
-            sb.append("（已检测到弹窗拦截类工具，自动模式当前按「只发通知」执行）")
-        }
-        updateModeDescTv.text = sb.toString().trimEnd()
+        updateModeSpinner.setSelection(UpdateManager.promptMode(this).ordinal)
     }
 
-    /** 回填「备注时间制式」下拉框 + 下方两种制式各自的效果示例。 */
+    /** 回填「备注时间制式」下拉框；制式示例已按清爽界面要求移除。 */
     private fun refreshTimeFormat() {
         if (!::timeFormatSpinner.isInitialized) return
         formatSpinnerReady = false
         timeFormatSpinner.setSelection(if (TimeFormatPref.is24Hour(this)) 0 else 1)
         formatSpinnerReady = true
-        timeFormatDescTv.text =
-            "倒计时备注里的时间按这里的制式显示（列表与悬浮窗都会跟着变）：\n" +
-                "24 小时制 → 距离17点整结束 / 距离10月2日0点整结束\n" +
-                "12 小时制 → 距离下午5点整结束 / 距离10月2日凌晨12点整结束"
     }
 
     /** 刷新「后台检查 / 通知权限」状态行。 */
@@ -492,16 +465,6 @@ class AboutActivity : Activity() {
         lockKeepSwitch.isChecked = LockKeepOn.isOn(this)
         medicineResidentSwitch.isChecked = MedicineReminder.isResidentOn(this)
         suppressSwitch = false
-        refreshLockKeepDesc()
-        lockNotifyDescTv.text =
-            "锁屏通知显示：开启后，列表里「展开」过的倒计时会以常驻通知显示在通知栏 / 锁屏上\n" +
-                "（标题、倒计时数字、模式、备注和悬浮窗里一模一样，颜色也跟着主题走，每秒跳秒）；\n" +
-                "把开关关掉，这些锁屏通知就一起收掉啦。\n" +
-                "锁屏上看不到的活，点下面的「锁屏上看不到？点我打开锁屏通知设置」就行啦。"
-        medicineResidentDescTv.text =
-            "吃药常驻通知：默认关闭，通知栏不再自动出现「每日吃药提醒 · 已开启」状态条。" +
-                "需要时手动打开：开 → 显示一条带下次提醒时间的状态通知（可手动划掉，划掉后不会再自动出现）；" +
-                "关 → 不显示状态条，只保留到点的「该吃药了」闹钟通知。关掉它不影响按时提醒。"
         refreshLockState()
     }
 
@@ -516,35 +479,8 @@ class AboutActivity : Activity() {
         sb.append(" · 通知栏当前 ").append(LockScreenClock.activeCount()).append(" 条在走秒")
         sb.append("\n")
         sb.append("展开中的倒计时 ").append(live).append(" 条 · 刷新服务：")
-        sb.append(if (svc) "运行中（锁屏后靠它跳秒）" else "没在跑（回主界面会自动拉起）")
-        if (on && live == 0) {
-            sb.append("\n（还没展开过任何倒计时，先在列表里把要看的那条「展开」一下）")
-        }
+        sb.append(if (svc) "运行中" else "没在跑")
         lockStateTv.text = sb.toString()
-    }
-
-    /** 「锁屏通知常亮」开关的说明 + 当前到底接上没有。 */
-    private fun refreshLockKeepDesc() {
-        if (!::lockKeepDescTv.isInitialized) return
-        val on = LockKeepOn.isOn(this)
-        val holding = LockKeepOn.isHolding()
-        val pageOn = LockKeepOn.isActivityOn()
-        val perm = canOverlayForKeep()
-        val sb = StringBuilder()
-        sb.append("锁屏通知常亮：打开后，只要锁屏 / 通知栏上还挂着倒计时，屏幕就一直亮着、\n")
-        sb.append("锁屏界面上也能一直瞄那个倒计时，不会按手机的熄屏时间睡去；\n")
-        sb.append("关掉就立刻恢复手机里设的熄屏时间（想省电随手关掉就行；按电源键仍可主动关屏）。\n")
-        sb.append("做法：在锁屏之上挂一个全透明的常亮页（系统闹钟也是这么干的），\n")
-        sb.append("它不抢焦点、不拦触摸，锁屏照常能划能点；摸到它身上会自动退开，绝不会挡着你解锁。\n")
-        sb.append("（没展开任何倒计时、或者把「锁屏通知显示」关掉时，这个开关不会亮屏，不会白耗电哦）\n")
-        when {
-            !on -> sb.append("当前：已关掉，屏幕熄屏时间跟随手机系统设置")
-            !perm -> sb.append("当前：还差「显示在其他应用上层」权限，点上面的开关按提示开一下就好啦")
-            pageOn -> sb.append("当前：常亮已接上（锁屏界面上也会一直亮着哦）")
-            holding -> sb.append("当前：已开始接管，锁屏后屏幕一亮就会一直亮着")
-            else -> sb.append("当前：还没接上（锁屏上还没有倒计时通知，通知一挂出来就会自动常亮）")
-        }
-        lockKeepDescTv.text = sb.toString()
     }
 
     /** 有没有「显示在其他应用上层」权限（锁屏常亮页要靠它才能在后台挂上锁屏）。 */
