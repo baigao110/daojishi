@@ -36,9 +36,8 @@ class MedicineCalendarActivity : Activity() {
     /** v1.0.0.65：本月每条「已吃药」记录的具体时间。 */
     private lateinit var recordTv: TextView
     private lateinit var todayBtn: Button
-    /** v1.0.0.72：吃药记录云端备份（GitHub 私有 Gist）。 */
+    /** v1.0.0.72：吃药记录云端备份（仓库固定文件，恢复匿名免填）。 */
     private lateinit var cloudTokenEt: EditText
-    private lateinit var cloudGistEt: EditText
     private lateinit var cloudStatusTv: TextView
 
     /** 当前显示的月份（day 恒为 1）。 */
@@ -57,10 +56,8 @@ class MedicineCalendarActivity : Activity() {
         recordTv = findViewById(R.id.recordTv)
         todayBtn = findViewById(R.id.todayBtn)
         cloudTokenEt = findViewById(R.id.cloudTokenEt)
-        cloudGistEt = findViewById(R.id.cloudGistEt)
         cloudStatusTv = findViewById(R.id.cloudStatusTv)
         cloudTokenEt.setText(MedicineCloudSync.token(this))
-        cloudGistEt.setText(MedicineCloudSync.gistId(this))
         updateCloudStatus()
         findViewById<Button>(R.id.cloudSetupBtn).setOnClickListener { doCloudSetup() }
         findViewById<Button>(R.id.cloudUploadBtn).setOnClickListener {
@@ -119,14 +116,12 @@ class MedicineCalendarActivity : Activity() {
 
     // ---------------- v1.0.0.72：吃药记录云端备份 ----------------
 
-    /** 云端设置区的状态行：有恢复码时显示码前缀和最近上传时间，没连时给出怎么连。 */
+    /** 云端设置区的状态行：恢复始终可用（匿名读固定文件），令牌只影响自动上传。 */
     private fun updateCloudStatus() {
         cloudStatusTv.text = if (MedicineCloudSync.isConfigured(this)) {
-            val id = MedicineCloudSync.gistId(this)
-            val short = if (id.length > 10) id.take(10) + "…" else id
-            "云端已连接 · 恢复码 $short\n最近上传：${MedicineCloudSync.lastSyncText(this)}"
+            "上传已开启（令牌只存本机）· 最近上传：${MedicineCloudSync.lastSyncText(this)}\n换机后不用填任何东西，直接点「恢复记录」即可。"
         } else {
-            "云端未连接：填 GitHub 令牌（只勾 gist 权限）后点「创建 / 连接云端」，把显示的恢复码抄好；重装后填回同一令牌 + 恢复码即可自动找回记录。"
+            "恢复记录随时可用：点「恢复记录」会匿名从云端固定位置找回记录，不用填令牌 / 恢复码。\n想让记录变动自动上传，才需要填 GitHub 令牌（勾 public_repo 权限）并点「连接云端」。"
         }
     }
 
@@ -146,24 +141,20 @@ class MedicineCalendarActivity : Activity() {
         }
     }
 
-    /** 恢复码留空 = 新建私有 Gist；填了 = 连回原来的备份（本机空记录时会自动恢复）。 */
+    /** 只需令牌即可连接（写入云端固定文件用），不再有「恢复码」概念。 */
     private fun doCloudSetup() {
         val token = cloudTokenEt.text.toString()
-        val gist = cloudGistEt.text.toString()
         if (token.isBlank()) {
-            Toast.makeText(this, "请先填 GitHub 令牌", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "请先填 GitHub 令牌（勾 public_repo 权限）", Toast.LENGTH_SHORT).show()
             return
         }
         val btn = findViewById<Button>(R.id.cloudSetupBtn)
         btn.isEnabled = false
-        MedicineCloudSync.setup(this, token, gist) { r ->
+        MedicineCloudSync.setup(this, token) { r ->
             runOnUiThread {
                 btn.isEnabled = true
                 showCloudResult(r)
-                if (r.ok) {
-                    cloudGistEt.setText(MedicineCloudSync.gistId(this))
-                    render()
-                }
+                if (r.ok) render()
                 updateCloudStatus()
             }
         }
@@ -187,7 +178,7 @@ class MedicineCalendarActivity : Activity() {
             }
         ) { content ->
             content.addView(TextView(this).apply {
-                text = "会用云端那一份覆盖本机吃药记录（含补记标志和每条的精确时间）。\n本机没连过云端的话，先填令牌并点「创建 / 连接云端」。"
+                text = "会用云端那一份覆盖本机吃药记录（含补记标志和每条的精确时间）。\n不用填令牌 / 恢复码，重装或换机后直接点「恢复」即可。"
                 textSize = 14f
                 setTextColor(Color.parseColor("#FFEAF6FF"))
             })
