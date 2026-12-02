@@ -242,7 +242,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:background="@drawable/field_bg"
-            android:hint="GitHub 令牌（勾 public_repo 权限，仅上传要用）"
+            android:hint="GitHub 令牌（勾 public_repo 权限，仅备份要用）"
             android:inputType="textPassword"
             android:padding="12dp"
             android:textColor="#FFFFFF"
@@ -255,7 +255,7 @@
             android:layout_marginTop="8dp"
             android:gravity="center"
             android:lineSpacingExtra="3dp"
-            android:text="记录云端地址和恢复码都不用填：重装 / 换机后直接点下面的「恢复记录」，App 会匿名从云端固定位置把记录找回来。令牌只在本机上传时用。"
+            android:text="云端地址和恢复码都不用填：点「备份记录」会把本机当前记录作为一份新备份存到云端；点「恢复记录」会先列出云端每份备份的时间和正常 / 补记天数，选一份恢复。令牌只在本机备份时用。"
             android:textColor="#FFA8B3CC"
             android:textSize="12sp" />
 
@@ -267,39 +267,28 @@
             android:gravity="center">
 
             <Button
-                android:id="@+id/cloudSetupBtn"
+                android:id="@+id/cloudBackupBtn"
                 android:layout_width="0dp"
-                android:layout_height="42dp"
+                android:layout_height="46dp"
                 android:layout_weight="1"
                 android:layout_marginEnd="8dp"
-                android:text="连接云端（填令牌后）"
-                android:textSize="13sp"
+                android:text="备份记录"
+                android:textSize="15sp"
                 android:textStyle="bold"
                 android:textColor="#001018"
                 android:background="@drawable/circle_btn" />
 
             <Button
-                android:id="@+id/cloudUploadBtn"
+                android:id="@+id/cloudRestoreBtn"
                 android:layout_width="0dp"
-                android:layout_height="42dp"
+                android:layout_height="46dp"
                 android:layout_weight="1"
-                android:text="立即上传"
-                android:textSize="13sp"
+                android:text="恢复记录"
+                android:textSize="15sp"
                 android:textStyle="bold"
                 android:textColor="#001018"
                 android:background="@drawable/circle_btn" />
         </LinearLayout>
-
-        <Button
-            android:id="@+id/cloudRestoreBtn"
-            android:layout_width="match_parent"
-            android:layout_height="42dp"
-            android:layout_marginTop="8dp"
-            android:text="恢复记录（无需填令牌 / 恢复码）"
-            android:textSize="13sp"
-            android:textStyle="bold"
-            android:textColor="#001018"
-            android:background="@drawable/circle_btn" />
 
         <TextView
             android:id="@+id/cloudStatusTv"
@@ -320,7 +309,7 @@
             android:lineSpacingExtra="3dp"
             android:textColor="#FFA8B3CC"
             android:textSize="12sp"
-            android:text="点过去的或今天的日期可以补记 / 撤销，会先弹提示框问一声：选「是」才记 / 才撤，选「否」什么都不改。\n补记的时间记为当前时间，日历格子和本月记录都会标上「补记」，统计里也能看到本月补记 / 正常记录各多少天。\n提醒时间、次数和服药时机可以在「关于」页或上面按钮设置。\n云端备份写在仓库固定文件里：令牌只留在本机、上传时才用；换机 / 重装后不用填任何东西，直接点「恢复记录」即可找回。" />
+            android:text="点过去的或今天的日期可以补记 / 撤销，会先弹提示框问一声：选「是」才记 / 才撤，选「否」什么都不改。\n补记的时间记为当前时间，日历格子和本月记录都会标上「补记」，统计里也能看到本月补记 / 正常记录各多少天。\n提醒时间、次数和服药时机可以在「关于」页或上面按钮设置。\n云端备份写在仓库固定文件里：令牌只留在本机、备份时才用；点「备份记录」新建一份备份，点「恢复记录」先看云端有哪些备份再选一份恢复。" />
 
     </LinearLayout>
 
