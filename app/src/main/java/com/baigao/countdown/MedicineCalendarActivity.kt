@@ -7,7 +7,6 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
 import android.widget.Button
-import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.RadioButton
@@ -38,8 +37,7 @@ class MedicineCalendarActivity : Activity() {
     /** v1.0.0.65：本月每条「已吃药」记录的具体时间。 */
     private lateinit var recordTv: TextView
     private lateinit var todayBtn: Button
-    /** v1.0.0.72：吃药记录云端备份（仓库固定文件，恢复匿名免填）。 */
-    private lateinit var cloudTokenEt: EditText
+    /** v1.0.0.76：吃药记录云端备份（免令牌，备份 / 恢复都不用填）。 */
     private lateinit var cloudStatusTv: TextView
 
     /** 当前显示的月份（day 恒为 1）。 */
@@ -57,9 +55,7 @@ class MedicineCalendarActivity : Activity() {
         statTv = findViewById(R.id.statTv)
         recordTv = findViewById(R.id.recordTv)
         todayBtn = findViewById(R.id.todayBtn)
-        cloudTokenEt = findViewById(R.id.cloudTokenEt)
         cloudStatusTv = findViewById(R.id.cloudStatusTv)
-        cloudTokenEt.setText(MedicineCloudSync.token(this))
         updateCloudStatus()
         findViewById<Button>(R.id.cloudBackupBtn).setOnClickListener { confirmCloudBackup() }
         findViewById<Button>(R.id.cloudRestoreBtn).setOnClickListener { confirmCloudRestore() }
@@ -113,13 +109,11 @@ class MedicineCalendarActivity : Activity() {
 
     // ---------------- v1.0.0.72：吃药记录云端备份 ----------------
 
-    /** 云端设置区的状态行：备份要令牌，恢复匿名免填。 */
+    /** 云端设置区的状态行：备份 / 恢复都免令牌，什么都不用填。 */
     private fun updateCloudStatus() {
-        cloudStatusTv.text = if (MedicineCloudSync.isConfigured(this)) {
-            "云端备份已开启（令牌只存本机）· 最近备份：${MedicineCloudSync.lastSyncText(this)}\n点「备份记录」新建一份备份，点「恢复记录」选一份恢复。"
-        } else {
-            "恢复随时可用：点「恢复记录」会先列出云端每份备份，选一份恢复，不用填令牌。\n想备份到云端，才需要填 GitHub 令牌（勾 public_repo 权限）后点「备份记录」。"
-        }
+        cloudStatusTv.text =
+            "备份 / 恢复都不用填令牌或任何东西 · 最近备份：${MedicineCloudSync.lastSyncText(this)}\n" +
+                    "点「备份记录」新建一份备份，点「恢复记录」选一份恢复。"
     }
 
     /** 同款玻璃对话框显示同步结果（成功 / 失败都用这一套）。 */
@@ -144,7 +138,6 @@ class MedicineCalendarActivity : Activity() {
      */
     private fun confirmCloudBackup() {
         if (isFinishing) return
-        val token = cloudTokenEt.text.toString()
         val btn = findViewById<Button>(R.id.cloudBackupBtn)
         btn.isEnabled = false
         MedicineCloudSync.listBackups(this) { listed ->
@@ -168,25 +161,22 @@ class MedicineCalendarActivity : Activity() {
                 }
                 UpdateManager.showStyledDialog(
                     this, "备份吃药记录到云端", "备份", "取消",
-                    onPositive = { doCloudBackup(token) }
+                    onPositive = { doCloudBackup() }
                 ) { host -> host.addView(dialogText(body)) }
             }
         }
     }
 
     /** 真正执行云端备份：失败提示原因，成功后刷新状态。 */
-    private fun doCloudBackup(token: String) {
+    private fun doCloudBackup() {
         if (isFinishing) return
         val btn = findViewById<Button>(R.id.cloudBackupBtn)
         btn.isEnabled = false
-        MedicineCloudSync.backup(this, token) { r ->
+        MedicineCloudSync.backup(this) { r ->
             runOnUiThread {
                 btn.isEnabled = true
                 showCloudResult(r)
-                if (r.ok) {
-                    cloudTokenEt.setText(MedicineCloudSync.token(this))
-                    updateCloudStatus()
-                }
+                if (r.ok) updateCloudStatus()
             }
         }
     }
