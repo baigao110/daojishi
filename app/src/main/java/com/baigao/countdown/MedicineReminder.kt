@@ -457,6 +457,37 @@ object MedicineReminder {
     fun isTaken(ctx: Context, key: String = todayKey()): Boolean = takenKeys(ctx).contains(key)
     fun takenCount(ctx: Context): Int = takenKeys(ctx).size
 
+    /** v1.0.0.72：某天记录的精确毫秒戳（云端备份 / 恢复用；0 = 旧记录只有日期）。 */
+    fun takenTimeMillis(ctx: Context, key: String): Long =
+        prefs(ctx).getLong(KEY_TAKEN_AT_PREFIX + key, 0L)
+
+    /**
+     * v1.0.0.72：整份吃药记录落盘（从云端恢复时用）。
+     * 先把本地所有 taken_at_* 清干净再写云端快照，保证撤销过的日子不会残留旧时间戳。
+     * 不在这里动通知 / 闹钟：恢复是纯数据操作，守护通知按「今天是否已吃」自行判断。
+     */
+    fun restoreRecords(
+        ctx: Context,
+        taken: Collection<String>,
+        makeup: Collection<String>,
+        takenAt: Map<String, Long>
+    ) {
+        val takenCopy = LinkedHashSet(taken.filter { it.isNotBlank() })
+        val mkCopy = LinkedHashSet(makeup.filter { takenCopy.contains(it) })
+        val e = prefs(ctx).edit()
+            .putStringSet(KEY_TAKEN, takenCopy)
+            .putStringSet(KEY_MAKEUP, mkCopy)
+        val old = HashSet(takenKeys(ctx))
+        prefs(ctx).all.keys.forEach { k ->
+            if (k.startsWith(KEY_TAKEN_AT_PREFIX)) old.add(k.removePrefix(KEY_TAKEN_AT_PREFIX))
+        }
+        for (k in old) e.remove(KEY_TAKEN_AT_PREFIX + k)
+        for ((k, v) in takenAt) {
+            if (v > 0L && takenCopy.contains(k)) e.putLong(KEY_TAKEN_AT_PREFIX + k, v)
+        }
+        e.apply()
+    }
+
     /**
      * 写入 / 撤销某一天的记录（默认今天）。
      *
@@ -491,6 +522,8 @@ object MedicineReminder {
                 }
             }
         }
+        // v1.0.0.72：记录一落地就排一次云端上传（没连云端时函数内部直接返回，零开销）
+        MedicineCloudSync.scheduleUpload(ctx)
     }
 
     private fun notifiedDoses(ctx: Context): MutableSet<String> =
