@@ -58,6 +58,9 @@ object MedicineCloudSync {
 
     private const val PREF = "medicine_cloud_sync"
     private const val KEY_LAST_SYNC = "last_sync"
+    private const val KEY_LAST_TOUCH = "last_touch"
+    /** 免费 bin 30 天不写会回收；App 每 7 天静默回写一次，保住已有备份。 */
+    private const val TOUCH_INTERVAL = 7L * 24 * 60 * 60 * 1000L
     /** 免令牌云端固定 bin：读公开，写用随 App 分发的 bin key（不是 GitHub 令牌）。 */
     private const val BIN_ID = "EcYvb8cfnMP6ig"
     private const val BIN_KEY = "ELWaAUd4c65YviZmE58zJ_rY2RvOm2wY"
@@ -236,6 +239,29 @@ object MedicineCloudSync {
                 cb(ListResult(true, "", summaries))
             } catch (e: Throwable) {
                 cb(ListResult(false, e.message ?: "网络异常：未知错误"))
+            }
+        }
+    }
+
+    /**
+     * 静默保活：把云端原文原样回写一次，重置免费 bin 的 30 天有效期。
+     * 每 7 天最多一次，失败完全静默（不影响任何界面），只有云端已有备份时才写。
+     */
+    fun touch(ctx: Context) {
+        val app = ctx.applicationContext
+        executor.execute {
+            try {
+                val now = System.currentTimeMillis()
+                val last = prefs(app).getLong(KEY_LAST_TOUCH, 0L)
+                if (now - last < TOUCH_INTERVAL) return@execute
+                val content = remoteState()
+                if (content.isBlank()) return@execute
+                val entries = entriesOf(content)
+                if (entries.isEmpty()) return@execute
+                val (code, _) = request("PUT", content, true)
+                if (code in 200..299) prefs(app).edit().putLong(KEY_LAST_TOUCH, now).apply()
+            } catch (_: Throwable) {
+                // 保活失败不影响任何功能
             }
         }
     }
