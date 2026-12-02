@@ -23,23 +23,26 @@ so you only need to glance at it to check how much time is left.
 
 ---
 
-## Current Version & Recent Updates (v1.0.0.72)
+## Current Version & Recent Updates (v1.0.0.75)
 
-> Latest version: **v1.0.0.72** (versionCode 213, same-version revision). Download the latest APK from
+> Latest version: **v1.0.0.75** (versionCode 214). Download the latest APK from
 > [Releases](https://github.com/baigao110/daojishi/releases/latest) and install directly.
 
-What changed in v1.0.0.72:
+What changed in v1.0.0.75:
 
-- **Restore medicine records with nothing to fill in**: after reinstalling or switching phones, just
-  tap "Restore records" in the medicine calendar. The app anonymously reads the records (makeup flags
-  and second-precise times) from a fixed location in the cloud and overwrites the local copy — no token,
-  no recovery code. Records are now written to a fixed file in this repository instead of a Gist; a
-  GitHub token with the `public_repo` scope is only needed if you want future takes / undos / makeups
-  uploaded automatically (tap "Connect cloud"; the token stays on the device only — never logged or
-  bundled into the APK).
-- **Same-version revision**: cloud records are written to the fixed file `medicine-records.json`; when
-  the device has no local records, connecting to the cloud restores the cloud copy first so an empty
-  snapshot never overwrites it.
+- **Multiple cloud backups for medicine records**: tapping "Backup records" appends a complete backup
+  (creation time, normal / makeup day counts, second-precise times) to the fixed repository file
+  `medicine-records.json`. Older backups are never overwritten. Backups happen only after you confirm
+  the dialog; record changes no longer overwrite the cloud copy automatically. A GitHub token with the
+  `public_repo` scope is needed for backups (stored on the device only — never logged or bundled).
+- **Matching button style and confirmation dialogs**: "Backup records" and "Restore records" now use
+  the same glass-cyan style as the other buttons, and both open a confirmation dialog. If the cloud has
+  no backup, the backup dialog says "There are no medicine backups in the cloud. Back up the medicine
+  records now?" If backups exist, each one is listed with its time and normal / makeup day counts.
+- **Pick any backup to restore**: with no cloud backup, the restore dialog says restoration is not
+  possible and closes on "OK". With backups available, each is listed with its time and normal /
+  makeup day counts; select one and tap OK to restore, and the medicine calendar refreshes immediately.
+  Restore is fully anonymous — nothing to fill in after reinstalling or switching phones.
 - **Year in the note and name updates on rollover**: all 48 solar-term countdowns plus New Year's Eve
   and Chinese New Year's Day now refresh the year in both their note and their title when they roll
   into the next year (e.g. "2026年小寒倒计时 / 距离2026年小寒…" becomes "2027年小寒倒计时 /
@@ -157,11 +160,11 @@ Full update history: [Releases](https://github.com/baigao110/daojishi/releases).
   light red = missed, amber outline = today; future days cannot be recorded
   - Use the ‹ › arrows on top to change month; the bottom buttons record / undo today in one tap
   - Tap a past or today's cell to back-fill or undo a record
-- **Cloud backup (v1.0.0.72)**: records are written to the fixed repository file
-  `medicine-records.json`. After a reinstall or on a new phone, tap "Restore records" in the medicine
-  calendar to fetch them anonymously — no token or recovery code needed. To upload changes
-  automatically, enter a GitHub token with the `public_repo` scope and tap "Connect cloud" (the token
-  stays on the device only).
+- **Cloud backup (v1.0.0.75)**: multiple backups are kept in the `backups` array of the fixed
+  repository file `medicine-records.json`. Tap "Backup records" to confirm and append one; tap
+  "Restore records" to see every backup's time and normal / makeup day counts and pick one to restore.
+  A GitHub token with the `public_repo` scope is needed for backups (stored on the device only);
+  restore is anonymous — no token or recovery code needed.
 - **It keeps reminding after you exit / close the app** (four layers of protection):
   - ① System alarm clock (`setAlarmClock`): highest priority, survives battery saver (Doze) and
     needs no exact-alarm permission
