@@ -2,11 +2,14 @@ package com.baigao.countdown
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
+import android.view.View
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.RadioButton
@@ -37,8 +40,9 @@ class MedicineCalendarActivity : Activity() {
     /** v1.0.0.65：本月每条「已吃药」记录的具体时间。 */
     private lateinit var recordTv: TextView
     private lateinit var todayBtn: Button
-    /** v1.0.0.76：吃药记录云端备份（免令牌，备份 / 恢复都不用填）。 */
+    /** v1.0.0.77：吃药记录云端备份 / 恢复 / 删除（都不用填令牌）。 */
     private lateinit var cloudStatusTv: TextView
+    private lateinit var cloudDeleteBtn: Button
 
     /** 当前显示的月份（day 恒为 1）。 */
     private val shown = Calendar.getInstance()
@@ -56,9 +60,12 @@ class MedicineCalendarActivity : Activity() {
         recordTv = findViewById(R.id.recordTv)
         todayBtn = findViewById(R.id.todayBtn)
         cloudStatusTv = findViewById(R.id.cloudStatusTv)
-        updateCloudStatus()
+        cloudDeleteBtn = findViewById(R.id.cloudDeleteBtn)
+        cloudDeleteBtn.visibility = View.GONE
+        refreshCloudArea()
         findViewById<Button>(R.id.cloudBackupBtn).setOnClickListener { confirmCloudBackup() }
         findViewById<Button>(R.id.cloudRestoreBtn).setOnClickListener { confirmCloudRestore() }
+        cloudDeleteBtn.setOnClickListener { confirmCloudDelete() }
 
         shown.set(Calendar.DAY_OF_MONTH, 1)
         shown.firstDayOfWeek = Calendar.MONDAY
@@ -109,11 +116,30 @@ class MedicineCalendarActivity : Activity() {
 
     // ---------------- v1.0.0.72：吃药记录云端备份 ----------------
 
-    /** 云端设置区的状态行：备份 / 恢复都免令牌，什么都不用填。 */
+    /** 云端设置区的状态行：备份 / 恢复 / 删除都免令牌，什么都不用填。 */
+    private fun cloudStatusBase(): String =
+        "备份 / 恢复 / 删除都不用填令牌或任何东西 · 最近备份：${MedicineCloudSync.lastSyncText(this)}\n" +
+                "点「备份记录」新建一份备份，点「恢复记录」选一份恢复。"
+
     private fun updateCloudStatus() {
-        cloudStatusTv.text =
-            "备份 / 恢复都不用填令牌或任何东西 · 最近备份：${MedicineCloudSync.lastSyncText(this)}\n" +
-                    "点「备份记录」新建一份备份，点「恢复记录」选一份恢复。"
+        cloudStatusTv.text = cloudStatusBase()
+    }
+
+    /**
+     * v1.0.0.77：云端没有备份时藏起「删除记录」按钮；有备份才显示，并显示当前份数。
+     * 查询失败保留上一次按钮状态，不让网络抖动把按钮弄没。
+     */
+    private fun refreshCloudArea() {
+        updateCloudStatus()
+        MedicineCloudSync.listBackups(this) { listed ->
+            runOnUiThread {
+                if (isFinishing || !listed.ok) return@runOnUiThread
+                cloudDeleteBtn.visibility =
+                    if (listed.backups.isEmpty()) View.GONE else View.VISIBLE
+                cloudStatusTv.text = cloudStatusBase() +
+                        "\n云端现有 ${listed.backups.size} 份备份。"
+            }
+        }
     }
 
     /** 同款玻璃对话框显示同步结果（成功 / 失败都用这一套）。 */
@@ -176,7 +202,7 @@ class MedicineCalendarActivity : Activity() {
             runOnUiThread {
                 btn.isEnabled = true
                 showCloudResult(r)
-                if (r.ok) updateCloudStatus()
+                if (r.ok) refreshCloudArea()
             }
         }
     }
@@ -206,13 +232,15 @@ class MedicineCalendarActivity : Activity() {
                 }
 
                 var group: RadioGroup? = null
+                val idToIndex = HashMap<Int, Int>()
                 val intro = "云端目前有 ${listed.backups.size} 个吃药备份记录：\n" +
                         "现在是否要从云端恢复吃药记录？\n" +
-                        "选择某一个吃药备份记录点击确定，完成吃药记录恢复动作。"
+                        "选择某一个吃药备份记录点击确定，完成吃药记录恢复动作。" +
+                        "\n默认选中第一份，点其它备份即可改选。"
                 UpdateManager.showStyledDialog(
                     this, "从云端恢复吃药记录", "确定", "取消",
                     onPositive = {
-                        val picked = pickedBackupIndex(group, listed.backups.size)
+                        val picked = pickedBackupIndex(group, idToIndex)
                         if (picked < 0) {
                             Toast.makeText(this, "请先选一份要恢复的备份", Toast.LENGTH_SHORT).show()
                             return@showStyledDialog
@@ -224,7 +252,7 @@ class MedicineCalendarActivity : Activity() {
                                 btn.isEnabled = true
                                 showCloudResult(r)
                                 if (r.ok) render()
-                                updateCloudStatus()
+                                refreshCloudArea()
                             }
                         }
                     }
@@ -232,12 +260,16 @@ class MedicineCalendarActivity : Activity() {
                     host.addView(dialogText(intro))
                     val rg = RadioGroup(this)
                     rg.orientation = LinearLayout.VERTICAL
+                    var firstId = View.NO_ID
                     listed.backups.forEachIndexed { i, b ->
                         val rb = RadioButton(this)
+                        rb.id = View.generateViewId()
+                        if (i == 0) firstId = rb.id
+                        idToIndex[rb.id] = i
                         rb.text = "${i + 1}. ${b.timeText}\n   正常 ${b.normal} 天 · 补记 ${b.makeup} 天"
                         rb.setTextColor(Color.parseColor("#FFEAF6FF"))
                         rb.textSize = 13f
-                        rb.isChecked = i == 0
+                        rb.buttonTintList = ColorStateList.valueOf(Color.parseColor("#00D8FF"))
                         val lp = RadioGroup.LayoutParams(
                             RadioGroup.LayoutParams.MATCH_PARENT,
                             RadioGroup.LayoutParams.WRAP_CONTENT
@@ -248,19 +280,103 @@ class MedicineCalendarActivity : Activity() {
                     }
                     group = rg
                     host.addView(rg)
+                    // v1.0.0.77：先加进 RadioGroup 再 check，确保界面选中态与 group.checkedRadioButtonId 一致
+                    if (firstId != View.NO_ID) rg.check(firstId)
                 }
             }
         }
     }
 
-    /** 取确认框里当前选中的备份下标（默认第一份）。 */
-    private fun pickedBackupIndex(group: RadioGroup?, size: Int): Int {
-        if (group == null || size <= 0) return -1
-        for (i in 0 until group.childCount) {
-            val rb = group.getChildAt(i)
-            if (rb is RadioButton && rb.isChecked) return if (i < size) i else -1
+    /**
+     * v1.0.0.77：按 RadioGroup 真正记录的 checkedRadioButtonId 取下标，
+     * 不再靠子 View 顺序 / 临时 isChecked，避免界面显示和实际恢复的备份对不上。
+     */
+    private fun pickedBackupIndex(group: RadioGroup?, idToIndex: Map<Int, Int>): Int {
+        if (group == null) return -1
+        val checked = group.checkedRadioButtonId
+        if (checked == View.NO_ID) return -1
+        return idToIndex[checked] ?: -1
+    }
+
+    /**
+     * v1.0.0.77：点「删除记录」先匿名列出云端备份。
+     * 云端一份都没有时按钮本来就隐藏；这里再兜底一次，并提示无需删除。
+     * 有备份时在确认框里逐份列出时间 / 正常天数 / 补记天数，勾选一份或多份后确定删除。
+     */
+    private fun confirmCloudDelete() {
+        if (isFinishing) return
+        cloudDeleteBtn.isEnabled = false
+        MedicineCloudSync.listBackups(this) { listed ->
+            runOnUiThread {
+                cloudDeleteBtn.isEnabled = true
+                if (isFinishing) return@runOnUiThread
+                if (!listed.ok) {
+                    showCloudResult(MedicineCloudSync.Result(false, listed.message))
+                    return@runOnUiThread
+                }
+                if (listed.backups.isEmpty()) {
+                    cloudDeleteBtn.visibility = View.GONE
+                    showCloudResult(MedicineCloudSync.Result(true, "云端目前没有吃药备份记录，无需删除。"))
+                    return@runOnUiThread
+                }
+
+                val body = StringBuilder("云端目前有 ${listed.backups.size} 个吃药备份记录：\n")
+                listed.backups.forEachIndexed { i, b ->
+                    body.append("\n${i + 1}. ${b.timeText}")
+                    body.append("\n   正常吃药 ${b.normal} 天 · 补记吃药 ${b.makeup} 天")
+                }
+                body.append("\n\n现在是否要从云端删除吃药记录？")
+                body.append("\n选择一个或几个吃药备份记录点击确定，完成吃药记录云端删除动作。")
+                body.append("\n只删云端备份，本机吃药日历里的记录不会变。")
+
+                val boxes = ArrayList<CheckBox>()
+                UpdateManager.showStyledDialog(
+                    this, "从云端删除吃药记录", "确定删除", "取消",
+                    onPositive = {
+                        val ids = boxes.filter { it.isChecked }
+                            .mapNotNull { it.tag as? String }
+                            .toSet()
+                        if (ids.isEmpty()) {
+                            Toast.makeText(this, "请先选至少一份要删除的备份", Toast.LENGTH_SHORT).show()
+                            return@showStyledDialog
+                        }
+                        doCloudDelete(ids)
+                    }
+                ) { host ->
+                    host.addView(dialogText(body.toString()))
+                    listed.backups.forEachIndexed { i, b ->
+                        val cb = CheckBox(this)
+                        cb.tag = b.id
+                        cb.text = "${i + 1}. ${b.timeText}\n   正常 ${b.normal} 天 · 补记 ${b.makeup} 天"
+                        cb.setTextColor(Color.parseColor("#FFEAF6FF"))
+                        cb.textSize = 13f
+                        cb.isChecked = false
+                        cb.buttonTintList = ColorStateList.valueOf(Color.parseColor("#00D8FF"))
+                        val lp = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        )
+                        lp.topMargin = dp(6)
+                        cb.layoutParams = lp
+                        host.addView(cb)
+                        boxes.add(cb)
+                    }
+                }
+            }
         }
-        return -1
+    }
+
+    /** 真正执行云端删除：成功后立刻刷新份数与删除按钮显隐。 */
+    private fun doCloudDelete(ids: Set<String>) {
+        if (isFinishing) return
+        cloudDeleteBtn.isEnabled = false
+        MedicineCloudSync.deleteBackups(this, ids) { r ->
+            runOnUiThread {
+                cloudDeleteBtn.isEnabled = true
+                showCloudResult(r)
+                refreshCloudArea()
+            }
+        }
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
