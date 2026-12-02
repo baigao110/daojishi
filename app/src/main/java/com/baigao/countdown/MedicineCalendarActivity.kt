@@ -2,10 +2,12 @@ package com.baigao.countdown
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
 import android.widget.Button
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -34,6 +36,10 @@ class MedicineCalendarActivity : Activity() {
     /** v1.0.0.65：本月每条「已吃药」记录的具体时间。 */
     private lateinit var recordTv: TextView
     private lateinit var todayBtn: Button
+    /** v1.0.0.72：吃药记录云端备份（GitHub 私有 Gist）。 */
+    private lateinit var cloudTokenEt: EditText
+    private lateinit var cloudGistEt: EditText
+    private lateinit var cloudStatusTv: TextView
 
     /** 当前显示的月份（day 恒为 1）。 */
     private val shown = Calendar.getInstance()
@@ -50,6 +56,19 @@ class MedicineCalendarActivity : Activity() {
         statTv = findViewById(R.id.statTv)
         recordTv = findViewById(R.id.recordTv)
         todayBtn = findViewById(R.id.todayBtn)
+        cloudTokenEt = findViewById(R.id.cloudTokenEt)
+        cloudGistEt = findViewById(R.id.cloudGistEt)
+        cloudStatusTv = findViewById(R.id.cloudStatusTv)
+        cloudTokenEt.setText(MedicineCloudSync.token(this))
+        cloudGistEt.setText(MedicineCloudSync.gistId(this))
+        updateCloudStatus()
+        findViewById<Button>(R.id.cloudSetupBtn).setOnClickListener { doCloudSetup() }
+        findViewById<Button>(R.id.cloudUploadBtn).setOnClickListener {
+            MedicineCloudSync.upload(this) { r ->
+                runOnUiThread { showCloudResult(r); updateCloudStatus() }
+            }
+        }
+        findViewById<Button>(R.id.cloudRestoreBtn).setOnClickListener { confirmCloudRestore() }
 
         shown.set(Calendar.DAY_OF_MONTH, 1)
         shown.firstDayOfWeek = Calendar.MONDAY
@@ -96,6 +115,83 @@ class MedicineCalendarActivity : Activity() {
         super.onPause()
         // 离开前台就清掉常亮 Flag，避免关掉开关后 Flag 残留在已暂停的窗口上
         ScreenKeepOn.onPause(this)
+    }
+
+    // ---------------- v1.0.0.72：吃药记录云端备份 ----------------
+
+    /** 云端设置区的状态行：有恢复码时显示码前缀和最近上传时间，没连时给出怎么连。 */
+    private fun updateCloudStatus() {
+        cloudStatusTv.text = if (MedicineCloudSync.isConfigured(this)) {
+            val id = MedicineCloudSync.gistId(this)
+            val short = if (id.length > 10) id.take(10) + "…" else id
+            "云端已连接 · 恢复码 $short\n最近上传：${MedicineCloudSync.lastSyncText(this)}"
+        } else {
+            "云端未连接：填 GitHub 令牌（只勾 gist 权限）后点「创建 / 连接云端」，把显示的恢复码抄好；重装后填回同一令牌 + 恢复码即可自动找回记录。"
+        }
+    }
+
+    /** 同款玻璃对话框显示同步结果（成功 / 失败都用这一套）。 */
+    private fun showCloudResult(r: MedicineCloudSync.Result) {
+        UpdateManager.showStyledDialog(
+            this,
+            if (r.ok) "云端同步" else "没成功",
+            "好呀",
+            null
+        ) { content ->
+            content.addView(TextView(this).apply {
+                text = r.message
+                textSize = 14f
+                setTextColor(Color.parseColor("#FFEAF6FF"))
+            })
+        }
+    }
+
+    /** 恢复码留空 = 新建私有 Gist；填了 = 连回原来的备份（本机空记录时会自动恢复）。 */
+    private fun doCloudSetup() {
+        val token = cloudTokenEt.text.toString()
+        val gist = cloudGistEt.text.toString()
+        if (token.isBlank()) {
+            Toast.makeText(this, "请先填 GitHub 令牌", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val btn = findViewById<Button>(R.id.cloudSetupBtn)
+        btn.isEnabled = false
+        MedicineCloudSync.setup(this, token, gist) { r ->
+            runOnUiThread {
+                btn.isEnabled = true
+                showCloudResult(r)
+                if (r.ok) {
+                    cloudGistEt.setText(MedicineCloudSync.gistId(this))
+                    render()
+                }
+                updateCloudStatus()
+            }
+        }
+    }
+
+    /** 从云端恢复会覆盖本机记录，先按同款玻璃风格确认一次。 */
+    private fun confirmCloudRestore() {
+        UpdateManager.showStyledDialog(
+            this,
+            "从云端恢复吃药记录",
+            "恢复",
+            "取消",
+            onPositive = {
+                MedicineCloudSync.restore(this) { r ->
+                    runOnUiThread {
+                        showCloudResult(r)
+                        if (r.ok) render()
+                        updateCloudStatus()
+                    }
+                }
+            }
+        ) { content ->
+            content.addView(TextView(this).apply {
+                text = "会用云端那一份覆盖本机吃药记录（含补记标志和每条的精确时间）。\n本机没连过云端的话，先填令牌并点「创建 / 连接云端」。"
+                textSize = 14f
+                setTextColor(Color.parseColor("#FFEAF6FF"))
+            })
+        }
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
