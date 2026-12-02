@@ -522,8 +522,7 @@ object MedicineReminder {
                 }
             }
         }
-        // v1.0.0.72：记录一落地就排一次云端上传（没连云端时函数内部直接返回，零开销）
-        MedicineCloudSync.scheduleUpload(ctx)
+        // v1.0.0.75：不再随记录变动自动覆盖云端；只有点「备份记录」并确认才新建一份备份
     }
 
     private fun notifiedDoses(ctx: Context): MutableSet<String> =
