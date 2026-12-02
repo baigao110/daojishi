@@ -8,23 +8,55 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
 import java.util.concurrent.Executors
 
 /**
- * v1.0.0.72（212 修订）：吃药记录的云端备份 / 恢复。
+ * v1.0.0.75：吃药记录的云端备份 / 恢复（仓库固定文件，可存多份备份）。
  *
- * 记录放在本仓库的固定文件里（[DATA_PATH]），不再需要「恢复码」：
- * - 上传：填一个勾 public_repo 的 GitHub 令牌，App 用 Contents API 把记录写进这个文件；
- * - 恢复：仓库是公开的，App 匿名 GET 同一个固定文件即可，**重装 / 换机后不用填令牌、
- *   不用填恢复码，直接点「从云端恢复」就能把记录找回来**；
- * - 连接云端时如果本机一条记录都没有，会先把云端那一份恢复回来，再继续自动上传。
+ * 云端文件是 [DATA_PATH]，里面是一个 backups 数组，每次点「备份记录」就往数组里
+ * 追加一份完整快照（含备份时刻、正常 / 补记天数、每条的精确时间），旧备份不会被覆盖：
+ * - 备份：写操作要令牌（勾 public_repo），令牌只存本机 SharedPreferences，不写日志、不进 APK；
+ * - 恢复：仓库是公开的，匿名 GET 即可列出 / 读取任意一份备份，**重装 / 换机不用填任何东西**；
+ * - 兼容：旧版单份格式（v=1，taken/makeup/takenAt 直接在根上）会被当成一份老备份读出来。
  *
- * 令牌只存在本机 SharedPreferences（MODE_PRIVATE），不写日志、不进 APK。
+ * 记录变动不再自动覆盖云端；只有点「备份记录」并确认后才会在云端新建一份备份。
  */
 object MedicineCloudSync {
 
     /** 同步结果：ok=false 时 message 是可直接弹给用户看的中文原因。 */
     data class Result(val ok: Boolean, val message: String)
+
+    /** 云端某一备份的摘要，给确认弹窗逐条列出。 */
+    data class BackupSummary(
+        val id: String,
+        val time: Long,
+        val normal: Int,
+        val makeup: Int
+    ) {
+        val timeText: String
+            get() = SimpleDateFormat("yyyy年MM月dd日 HH:mm:ss", Locale.getDefault())
+                .format(Date(time))
+    }
+
+    /** 列出云端备份的结果：backups 为空 = 云端还没有备份。 */
+    data class ListResult(
+        val ok: Boolean,
+        val message: String,
+        val backups: List<BackupSummary> = emptyList()
+    )
+
+    /** 内部用：一份备份的完整 JSON。 */
+    private data class Entry(val id: String, val time: Long, val json: JSONObject) {
+        fun summary(): BackupSummary {
+            val taken = json.optJSONArray("taken")?.length() ?: 0
+            val makeup = json.optJSONArray("makeup")?.length() ?: 0
+            return BackupSummary(id, time, if (taken > makeup) taken - makeup else 0, makeup)
+        }
+    }
 
     private const val PREF = "medicine_cloud_sync"
     private const val KEY_TOKEN = "github_token"
@@ -33,7 +65,7 @@ object MedicineCloudSync {
     private const val DATA_PATH = "/repos/baigao110/daojishi/contents/$FILE_NAME"
     private const val API = "https://api.github.com"
 
-    /** 单线程串行上传，避免后台并发写同一份文件。 */
+    /** 单线程串行访问云端文件，避免并发写同一份文件丢备份。 */
     private val executor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "medicine-cloud-sync").apply { isDaemon = true }
     }
@@ -44,13 +76,11 @@ object MedicineCloudSync {
     fun token(ctx: Context): String = prefs(ctx).getString(KEY_TOKEN, "") ?: ""
     fun isConfigured(ctx: Context): Boolean = token(ctx).isNotBlank()
 
-    /** 上次成功上传的时间文案（只显示到分钟，给设置区做状态提示）。 */
+    /** 上次成功备份的时间文案（只显示到分钟）。 */
     fun lastSyncText(ctx: Context): String {
         val t = prefs(ctx).getLong(KEY_LAST_SYNC, 0L)
-        if (t <= 0L) return "还没上传过"
-        val s = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault())
-            .format(java.util.Date(t))
-        return s
+        if (t <= 0L) return "还没备份过"
+        return SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(t))
     }
 
     private fun saveToken(ctx: Context, token: String) {
@@ -58,14 +88,13 @@ object MedicineCloudSync {
     }
 
     fun clear(ctx: Context) {
-        prefs(ctx).edit()
-            .remove(KEY_TOKEN).remove(KEY_LAST_SYNC).apply()
+        prefs(ctx).edit().remove(KEY_TOKEN).remove(KEY_LAST_SYNC).apply()
     }
 
     // ---------------- 记录 <-> JSON ----------------
 
-    /** 把本机三份吃药记录打成一个 JSON 快照；taken / makeup 排序后写入，便于肉眼核对。 */
-    private fun snapshot(ctx: Context): JSONObject {
+    /** 把本机三份吃药记录打成一份完整快照；taken / makeup 排序后写入，便于肉眼核对。 */
+    private fun newSnapshot(ctx: Context, id: String, time: Long): JSONObject {
         val taken = MedicineReminder.takenKeys(ctx)
         val makeup = MedicineReminder.makeupKeys(ctx)
         val at = JSONObject()
@@ -74,8 +103,8 @@ object MedicineCloudSync {
             if (millis > 0L) at.put(k, millis)
         }
         return JSONObject()
-            .put("v", 1)
-            .put("updatedAt", System.currentTimeMillis())
+            .put("id", id)
+            .put("time", time)
             .put("taken", JSONArray(taken.sorted()))
             .put("makeup", JSONArray(makeup.sorted()))
             .put("takenAt", at)
@@ -107,14 +136,37 @@ object MedicineCloudSync {
         MedicineReminder.restoreRecords(ctx, taken, makeup, at)
     }
 
-    private fun countOf(json: JSONObject, field: String): Int =
-        json.optJSONArray(field)?.length() ?: 0
+    /** 解析云端文件内容：新的 backups 数组，或旧版单份快照（自动兼容）。 */
+    private fun entriesOf(content: String?): List<Entry> {
+        if (content.isNullOrBlank()) return emptyList()
+        val root = try {
+            JSONObject(content)
+        } catch (_: Throwable) {
+            return emptyList()
+        }
+        val out = ArrayList<Entry>()
+        val arr = root.optJSONArray("backups")
+        if (arr != null) {
+            for (i in 0 until arr.length()) {
+                val e = arr.optJSONObject(i) ?: continue
+                val id = e.optString("id", "b$i")
+                val time = e.optLong("time", 0L)
+                out.add(Entry(id, time, e))
+            }
+            return out.sortedByDescending { it.time }
+        }
+        // v1 旧格式：根上直接是 taken / makeup / takenAt
+        if (root.has("taken") || root.has("makeup")) {
+            out.add(Entry("legacy", root.optLong("updatedAt", 0L), root))
+        }
+        return out
+    }
 
     // ---------------- 网络 ----------------
 
     /**
      * GitHub API 请求。返回值第一个是 HTTP 状态码，第二个是响应体。
-     * token 为空 = 匿名请求（恢复走这条，公开仓库文件可读）；令牌绝不写日志。
+     * token 为空 = 匿名请求（恢复 / 列目录走这条），令牌绝不写日志。
      */
     private fun request(method: String, path: String, token: String, body: String?): Pair<Int, String> {
         val conn = URL(API + path).openConnection() as HttpURLConnection
@@ -158,8 +210,8 @@ object MedicineCloudSync {
         }
         return when {
             code == 401 -> "GitHub 令牌无效或已过期，请重新填一个（要勾 public_repo 权限）"
-            code == 403 -> "访问被 GitHub 拒绝（令牌权限不够，写入要勾 public_repo；或调用次数用完）${if (msg.isBlank()) "" else "：$msg"}"
-            code == 404 -> "云端还没有吃药记录备份，先点「连接云端」上传一次"
+            code == 403 -> "访问被 GitHub 拒绝（令牌权限不够，写备份要勾 public_repo；或调用次数用完）${if (msg.isBlank()) "" else "：$msg"}"
+            code == 404 -> "云端还没有吃药记录备份文件，先备份一次吧"
             code <= 0 -> "连不上 GitHub，请检查网络"
             msg.isNotBlank() -> "云端返回错误（$code）：$msg"
             else -> "云端返回错误（$code）"
@@ -177,129 +229,116 @@ object MedicineCloudSync {
         }
     }
 
+    /** 匿名读取云端固定文件，拿文件 sha（写备份时 PUT 要带）。 */
+    private fun remoteState(token: String): Pair<String, String> {
+        val (code, body) = request("GET", DATA_PATH, token, null)
+        if (code == 404) return "" to ""
+        if (code !in 200..299) throw IllegalStateException(errorText(code, body))
+        val json = try {
+            JSONObject(body)
+        } catch (_: Throwable) {
+            throw IllegalStateException("云端备份文件格式不对，暂时无法操作")
+        }
+        return json.optString("sha", "") to (cloudFile(json) ?: "")
+    }
+
     // ---------------- 对外操作 ----------------
 
     /**
-     * 连接云端：只需要令牌（写入用），不再需要恢复码。
-     * 连接时本机空记录会先自动恢复云端那份，然后把当前快照上传一次。
+     * 列出云端全部备份（匿名，不需要令牌）。
+     * 成功但云端一个备份都没有时 ok=true、backups 为空，交给弹窗给「没有备份」的提示。
      */
-    fun setup(ctx: Context, token: String, cb: (Result) -> Unit) {
-        val app = ctx.applicationContext
+    fun listBackups(ctx: Context, cb: (ListResult) -> Unit) {
         executor.execute {
-            val t = token.trim()
-            if (t.isBlank()) {
-                cb(Result(false, "请先填写 GitHub 令牌")); return@execute
-            }
             try {
-                // 先验证令牌：能读到自己的账号信息才算有效
+                val (_, content) = remoteState("")
+                val summaries = entriesOf(content).map { it.summary() }
+                cb(ListResult(true, "", summaries))
+            } catch (e: Throwable) {
+                cb(ListResult(false, e.message ?: "网络异常：未知错误"))
+            }
+        }
+    }
+
+    /**
+     * 新建一份云端备份（追加到 backups 数组，不覆盖旧备份）。
+     * @param tokenInput 页面上填的令牌；留空时用本机已存的令牌。
+     */
+    fun backup(ctx: Context, tokenInput: String, cb: (Result) -> Unit) {
+        val app = ctx.applicationContext
+        val t = tokenInput.trim().ifBlank { token(app) }
+        if (t.isBlank()) {
+            cb(Result(false, "要先填一个勾 public_repo 权限的 GitHub 令牌，才能备份到云端")); return
+        }
+        executor.execute {
+            try {
                 val (code, body) = request("GET", "/user", t, null)
                 if (code !in 200..299) {
                     cb(Result(false, errorText(code, body))); return@execute
                 }
                 saveToken(app, t)
-                // 重装 / 换机且本机空记录：先把云端那一份恢复回来，避免空快照覆盖云端
-                val (rc, rb) = request("GET", DATA_PATH, "", null)
-                if (rc in 200..299 && cloudFile(JSONObject(rb)) != null && MedicineReminder.takenCount(app) == 0) {
-                    doRestore(app, null)
+                val (sha, content) = remoteState(t)
+                val root = if (content.isNotBlank()) {
+                    try {
+                        JSONObject(content)
+                    } catch (_: Throwable) {
+                        JSONObject()
+                    }
+                } else JSONObject()
+
+                val arr = root.optJSONArray("backups") ?: JSONArray()
+                // 旧版单份格式先转成一份备份，避免升级后第一次备份把老记录弄丢
+                if (root.optJSONArray("backups") == null && (root.has("taken") || root.has("makeup"))) {
+                    arr.put(
+                        JSONObject()
+                            .put("id", "legacy")
+                            .put("time", root.optLong("updatedAt", 0L))
+                            .put("taken", root.optJSONArray("taken") ?: JSONArray())
+                            .put("makeup", root.optJSONArray("makeup") ?: JSONArray())
+                            .put("takenAt", root.optJSONObject("takenAt") ?: JSONObject())
+                    )
                 }
-                doUpload(app, cb)
+                val now = System.currentTimeMillis()
+                val id = "b$now-" + UUID.randomUUID().toString().take(8)
+                arr.put(newSnapshot(app, id, now))
+
+                val cloudRoot = JSONObject().put("v", 2).put("backups", arr)
+                val payload = JSONObject()
+                    .put("message", "倒计时 App 备份吃药记录（$id）")
+                    .put("content", Base64.encodeToString(
+                        cloudRoot.toString().toByteArray(Charsets.UTF_8), Base64.NO_WRAP
+                    ))
+                if (sha.isNotBlank()) payload.put("sha", sha)
+                val (pc, pb) = request("PUT", DATA_PATH, t, payload.toString())
+                if (pc in 200..299) {
+                    prefs(app).edit().putLong(KEY_LAST_SYNC, now).apply()
+                    cb(Result(true, "已在云端创建新的吃药备份记录：$id"))
+                } else {
+                    cb(Result(false, errorText(pc, pb)))
+                }
             } catch (e: Throwable) {
-                cb(Result(false, "网络异常：${e.message ?: "未知错误"}"))
+                cb(Result(false, e.message ?: "网络异常：未知错误"))
             }
         }
     }
 
-    /** 记录一变动就排一次上传；未填令牌时直接返回（恢复不受影响）。 */
-    fun scheduleUpload(ctx: Context) {
-        val app = ctx.applicationContext
-        if (!isConfigured(app)) return
-        executor.execute {
-            try {
-                doUpload(app, null)
-            } catch (_: Throwable) {
-                // 自动上传失败不能影响吃药记录本身，下次记录变动会再试
-            }
-        }
-    }
-
-    /** 手动上传，结果弹给用户。 */
-    fun upload(ctx: Context, cb: (Result) -> Unit) {
-        val app = ctx.applicationContext
-        if (!isConfigured(app)) {
-            cb(Result(false, "还没连接云端：请填 GitHub 令牌（勾 public_repo 权限）后点「连接云端」")); return
-        }
-        executor.execute {
-            try {
-                doUpload(app, cb)
-            } catch (e: Throwable) {
-                cb(Result(false, "网络异常：${e.message ?: "未知错误"}"))
-            }
-        }
-    }
-
-    private fun doUpload(ctx: Context, cb: ((Result) -> Unit)?) {
-        val t = token(ctx)
-        if (t.isBlank()) {
-            cb?.invoke(Result(false, "还没连接云端：请先填令牌")); return
-        }
-        try {
-            // 先读取当前文件的 sha（新建时文件不存在，404 属正常）
-            var sha = ""
-            val (gc, gb) = request("GET", DATA_PATH, t, null)
-            if (gc in 200..299) {
-                sha = JSONObject(gb).optString("sha", "")
-            } else if (gc != 404) {
-                cb?.invoke(Result(false, errorText(gc, gb))); return
-            }
-            val content = Base64.encodeToString(
-                snapshot(ctx).toString().toByteArray(Charsets.UTF_8), Base64.NO_WRAP
-            )
-            val payload = JSONObject()
-                .put("message", "倒计时 App 自动备份吃药记录")
-                .put("content", content)
-            if (sha.isNotBlank()) payload.put("sha", sha)
-            val (code, body) = request("PUT", DATA_PATH, t, payload.toString())
-            if (code in 200..299) {
-                prefs(ctx).edit().putLong(KEY_LAST_SYNC, System.currentTimeMillis()).apply()
-                cb?.invoke(Result(true, "已上传到云端备份"))
-            } else {
-                cb?.invoke(Result(false, errorText(code, body)))
-            }
-        } catch (e: Throwable) {
-            cb?.invoke(Result(false, "网络异常：${e.message ?: "未知错误"}"))
-        }
-    }
-
-    /**
-     * 从云端恢复（会覆盖本机吃药记录）。
-     * 匿名读取仓库固定文件，**不要求填令牌 / 恢复码**，重装或换机直接点就能恢复。
-     */
-    fun restore(ctx: Context, cb: (Result) -> Unit) {
+    /** 按备份 id 恢复（会整份覆盖本机记录），匿名读取，不需要令牌。 */
+    fun restore(ctx: Context, backupId: String, cb: (Result) -> Unit) {
         val app = ctx.applicationContext
         executor.execute {
             try {
-                doRestore(app, cb)
+                val (_, content) = remoteState("")
+                val entries = entriesOf(content)
+                if (entries.isEmpty()) {
+                    cb(Result(false, "云端目前没有吃药备份记录，无法从云端恢复")); return@execute
+                }
+                val hit = entries.firstOrNull { it.id == backupId } ?: entries.first()
+                applySnapshot(app, hit.json)
+                val s = hit.summary()
+                cb(Result(true, "已从云端恢复这份备份（${s.timeText}）：正常 ${s.normal} 天 · 补记 ${s.makeup} 天"))
             } catch (e: Throwable) {
-                cb(Result(false, "网络异常：${e.message ?: "未知错误"}"))
+                cb(Result(false, e.message ?: "网络异常：未知错误"))
             }
         }
-    }
-
-    private fun doRestore(ctx: Context, cb: ((Result) -> Unit)?) {
-        val (code, body) = request("GET", DATA_PATH, "", null)
-        if (code !in 200..299) {
-            cb?.invoke(Result(false, errorText(code, body))); return
-        }
-        val content = cloudFile(JSONObject(body))
-        if (content == null) {
-            cb?.invoke(Result(false, "云端备份里还没有吃药记录")); return
-        }
-        val json = try {
-            JSONObject(content)
-        } catch (_: Throwable) {
-            cb?.invoke(Result(false, "云端记录格式不对，暂时无法恢复")); return
-        }
-        applySnapshot(ctx, json)
-        cb?.invoke(Result(true, "已从云端恢复 ${countOf(json, "taken")} 天吃药记录"))
     }
 }
