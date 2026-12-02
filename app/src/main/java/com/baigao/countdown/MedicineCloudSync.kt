@@ -14,7 +14,7 @@ import java.util.UUID
 import java.util.concurrent.Executors
 
 /**
- * v1.0.0.76：吃药记录的云端备份 / 恢复（免令牌，可存多份备份）。
+ * v1.0.0.77：吃药记录的云端备份 / 恢复 / 删除（免令牌，可存多份备份）。
  *
  * 云端文件是固定的 JSON 存储 bin，备份与恢复**都不需要令牌、不需要填任何东西**：
  * - 备份：PUT 整个 backups 数组（固定 bin 自带的写入密钥只编译在 App 里，用户看不到也不用填）；
@@ -324,6 +324,44 @@ object MedicineCloudSync {
                 applySnapshot(app, hit.json)
                 val s = hit.summary()
                 cb(Result(true, "已从云端恢复这份备份（${s.timeText}）：正常 ${s.normal} 天 · 补记 ${s.makeup} 天"))
+            } catch (e: Throwable) {
+                cb(Result(false, e.message ?: "网络异常：未知错误"))
+            }
+        }
+    }
+
+    /**
+     * v1.0.0.77：从云端删除选中的一份或多份备份，只删云端，不动本机吃药记录。
+     * 删除后云端仍保留其它备份；全删完会留下 {"v":2,"backups":[]}，下次备份可继续追加。
+     */
+    fun deleteBackups(ctx: Context, ids: Set<String>, cb: (Result) -> Unit) {
+        executor.execute {
+            try {
+                val content = remoteState()
+                val entries = entriesOf(content)
+                if (entries.isEmpty()) {
+                    cb(Result(false, "云端目前没有吃药备份记录，无需删除")); return@execute
+                }
+                val targets = entries.filter { it.id in ids }
+                if (targets.isEmpty()) {
+                    cb(Result(false, "选中的备份已经不在云端了，请重新点「删除记录」查看")); return@execute
+                }
+                val kept = entries.filterNot { it.id in ids }
+                val arr = JSONArray()
+                kept.forEach { arr.put(it.json) }
+                // 旧版单份格式一旦发生删除就统一升级成 v2 数组，避免删完后又冒出来
+                val cloudRoot = JSONObject().put("v", 2).put("backups", arr)
+                val (code, body) = request("PUT", cloudRoot.toString(), true)
+                if (code in 200..299) {
+                    val msg = if (kept.isEmpty()) {
+                        "已从云端删除 ${targets.size} 个吃药备份记录，云端现在没有备份了。"
+                    } else {
+                        "已从云端删除 ${targets.size} 个吃药备份记录，还剩 ${kept.size} 个。"
+                    }
+                    cb(Result(true, msg))
+                } else {
+                    cb(Result(false, errorText(code, body)))
+                }
             } catch (e: Throwable) {
                 cb(Result(false, e.message ?: "网络异常：未知错误"))
             }
