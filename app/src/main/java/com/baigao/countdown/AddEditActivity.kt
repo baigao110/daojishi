@@ -279,16 +279,14 @@ class AddEditActivity : Activity() {
             }
         }
 
-        /** 这条倒计时只剩一种显示模式时，把「标准模式」标题 / 下拉框 / 那句说明一起收掉。 */
+        /** 这条倒计时只剩一种显示模式时，把「标准模式」标题 / 下拉框一起收掉。 */
         fun applyModeBlock() {
             // v164：内置这一档下拉框恒展开（它摆的是整份模式，永远有得挑）；
-            // 普通倒计时照旧 —— 只剩一种显示时（例如「每分钟」）把标题 / 下拉框 / 说明一起收掉
+            // 普通倒计时照旧 —— 只剩一种显示时（例如「每分钟」）把标题 / 下拉框一起收掉
             val single = pickedBuiltIn != BuiltIn.NONE &&
                 !CountdownFormatter.hasModeSwitch(pickedBuiltIn)
             standardSpinner.visibility = if (single) View.GONE else View.VISIBLE
             findViewById<View>(R.id.standardModeLabel).visibility =
-                if (single) View.GONE else View.VISIBLE
-            findViewById<View>(R.id.standardModeHint).visibility =
                 if (single) View.GONE else View.VISIBLE
         }
 
