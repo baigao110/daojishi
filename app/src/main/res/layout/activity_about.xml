@@ -157,7 +157,7 @@
             android:gravity="center"
             android:textColor="#FFA8B3CC"
             android:textSize="14sp"
-            android:text="点「检查更新」就能看看有没有新版本哦" />
+            android:text="" />
 
         <LinearLayout
             android:layout_width="260dp"
@@ -255,17 +255,6 @@
                 android:layout_height="wrap_content" />
         </LinearLayout>
 
-        <TextView
-            android:id="@+id/keepDescTv"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:gravity="center"
-            android:lineSpacingExtra="3dp"
-            android:textColor="#FFEAF6FF"
-            android:textSize="12sp"
-            android:text="UI 界面常亮：打开 App 时屏幕一直亮着、不锁屏。\n悬浮框常亮：悬浮倒计时展开时屏幕保持常亮；关掉或收缩成小条时跟随手机系统的熄屏时间。" />
-
         <!-- 锁屏 / 通知栏倒计时：以常驻通知的形式动态显示在锁屏通知栏里 -->
         <LinearLayout
             style="@style/SettingRow"
@@ -281,17 +270,6 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content" />
         </LinearLayout>
-
-        <TextView
-            android:id="@+id/lockNotifyDescTv"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:gravity="center"
-            android:lineSpacingExtra="3dp"
-            android:textColor="#FFEAF6FF"
-            android:textSize="12sp"
-            android:text="" />
 
         <!-- 锁屏通知排障入口：国内 ROM 的「锁屏显示」开关藏在应用信息里，一键带过去 -->
         <Button
@@ -347,17 +325,6 @@
                 android:layout_height="wrap_content" />
         </LinearLayout>
 
-        <TextView
-            android:id="@+id/lockKeepDescTv"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:gravity="center"
-            android:lineSpacingExtra="3dp"
-            android:textColor="#FFEAF6FF"
-            android:textSize="12sp"
-            android:text="" />
-
         <!-- 吃药常驻通知：吃药提醒开启时，是否在通知栏常驻一条状态通知（退出后台也保留） -->
         <LinearLayout
             style="@style/SettingRow"
@@ -373,17 +340,6 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content" />
         </LinearLayout>
-
-        <TextView
-            android:id="@+id/medicineResidentDescTv"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:gravity="center"
-            android:lineSpacingExtra="3dp"
-            android:textColor="#FFEAF6FF"
-            android:textSize="12sp"
-            android:text="" />
 
         <!-- 更新提示方式：多选项改为下拉框选择 -->
         <LinearLayout
@@ -401,17 +357,6 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp" />
         </LinearLayout>
-
-        <TextView
-            android:id="@+id/updateModeDescTv"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:gravity="center"
-            android:lineSpacingExtra="3dp"
-            android:textColor="#FFEAF6FF"
-            android:textSize="12sp"
-            android:text="" />
 
         <!-- 备注时间制式：24 小时制 / 12 小时制（只影响备注文案里的钟点说法） -->
         <LinearLayout
@@ -431,17 +376,6 @@
         </LinearLayout>
 
         <TextView
-            android:id="@+id/timeFormatDescTv"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:gravity="center"
-            android:lineSpacingExtra="3dp"
-            android:textColor="#FFEAF6FF"
-            android:textSize="12sp"
-            android:text="" />
-
-        <TextView
             android:id="@+id/checkStateTv"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -454,16 +388,6 @@
 
 
 
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:gravity="center"
-        android:lineSpacingExtra="4dp"
-        android:textColor="#FFA8B3CC"
-            android:textSize="12sp"
-            android:text="已知小限制：悬浮窗在系统「设置」前台时会被临时藏起来（Android 安全机制，应用没法盖住），回到本应用会自动恢复哦。\n若部分品牌手机在任意界面都不显示，请在系统设置里为本应用开启「显示在其他应用上层」，并在品牌权限管理里开启「后台弹出界面 / 显示弹窗」。" />
 
     </LinearLayout>
 
