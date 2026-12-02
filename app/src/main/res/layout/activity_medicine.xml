@@ -219,7 +219,7 @@
             android:textColor="#001018"
             android:background="@drawable/circle_btn" />
 
-        <!-- v1.0.0.72：吃药记录云端备份（GitHub 私有 Gist，令牌只存本机） -->
+        <!-- v1.0.0.72：吃药记录云端备份（仓库固定文件，恢复匿名免填，令牌只存本机） -->
         <View
             android:layout_width="match_parent"
             android:layout_height="1dp"
@@ -242,25 +242,22 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:background="@drawable/field_bg"
-            android:hint="GitHub 令牌（只勾 gist 权限）"
+            android:hint="GitHub 令牌（勾 public_repo 权限，仅上传要用）"
             android:inputType="textPassword"
             android:padding="12dp"
             android:textColor="#FFFFFF"
             android:textColorHint="#666680"
             android:textSize="14sp" />
 
-        <EditText
-            android:id="@+id/cloudGistEt"
+        <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:background="@drawable/field_bg"
-            android:hint="恢复码（Gist ID；留空 = 新建备份）"
-            android:inputType="text"
-            android:padding="12dp"
-            android:textColor="#FFFFFF"
-            android:textColorHint="#666680"
-            android:textSize="14sp" />
+            android:gravity="center"
+            android:lineSpacingExtra="3dp"
+            android:text="记录云端地址和恢复码都不用填：重装 / 换机后直接点下面的「恢复记录」，App 会匿名从云端固定位置把记录找回来。令牌只在本机上传时用。"
+            android:textColor="#FFA8B3CC"
+            android:textSize="12sp" />
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -275,7 +272,7 @@
                 android:layout_height="42dp"
                 android:layout_weight="1"
                 android:layout_marginEnd="8dp"
-                android:text="创建 / 连接云端"
+                android:text="连接云端（填令牌后）"
                 android:textSize="13sp"
                 android:textStyle="bold"
                 android:textColor="#001018"
@@ -298,7 +295,7 @@
             android:layout_width="match_parent"
             android:layout_height="42dp"
             android:layout_marginTop="8dp"
-            android:text="从云端恢复（覆盖本机）"
+            android:text="恢复记录（无需填令牌 / 恢复码）"
             android:textSize="13sp"
             android:textStyle="bold"
             android:textColor="#001018"
@@ -323,7 +320,7 @@
             android:lineSpacingExtra="3dp"
             android:textColor="#FFA8B3CC"
             android:textSize="12sp"
-            android:text="点过去的或今天的日期可以补记 / 撤销，会先弹提示框问一声：选「是」才记 / 才撤，选「否」什么都不改。\n补记的时间记为当前时间，日历格子和本月记录都会标上「补记」，统计里也能看到本月补记 / 正常记录各多少天。\n提醒时间、次数和服药时机可以在「关于」页或上面按钮设置。\n云端备份用你自己的 GitHub 令牌存到私有 Gist：令牌只留在本机，换机 / 重装后填回同一令牌 + 恢复码即可找回记录。" />
+            android:text="点过去的或今天的日期可以补记 / 撤销，会先弹提示框问一声：选「是」才记 / 才撤，选「否」什么都不改。\n补记的时间记为当前时间，日历格子和本月记录都会标上「补记」，统计里也能看到本月补记 / 正常记录各多少天。\n提醒时间、次数和服药时机可以在「关于」页或上面按钮设置。\n云端备份写在仓库固定文件里：令牌只留在本机、上传时才用；换机 / 重装后不用填任何东西，直接点「恢复记录」即可找回。" />
 
     </LinearLayout>
 
