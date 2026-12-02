@@ -23,10 +23,14 @@ so you only need to glance at it to check how much time is left.
 
 ---
 
-## Current Version & Recent Updates (v1.0.0.77)
+## Current Version & Recent Updates (v1.0.0.78)
 
-> Latest version: **v1.0.0.77** (versionCode 216). Download the latest APK from
+> Latest version: **v1.0.0.78** (versionCode 217). Download the latest APK from
 > [Releases](https://github.com/baigao110/daojishi/releases/latest) and install directly.
+
+What changed in v1.0.0.78:
+
+- **Cleaner screens**: removed the default-visible white explanatory paragraphs from the About page (screen-on, lock-screen notifications, resident medicine notification, update prompt mode, time format and known limitations) so only switches, selectors and live status remain. Removed the long help text and cloud description from the medicine calendar — the cloud line now only shows the last backup time and backup count. Also removed the default-visible white explanation blocks from the medicine reminder and add/edit pages. Titles, buttons, calendar records, statistics, confirmation dialogs and the on-demand "Help" dialog are all unchanged.
 
 What changed in v1.0.0.77:
 
