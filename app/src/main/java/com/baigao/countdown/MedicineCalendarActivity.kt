@@ -118,8 +118,7 @@ class MedicineCalendarActivity : Activity() {
 
     /** 云端设置区的状态行：备份 / 恢复 / 删除都免令牌，什么都不用填。 */
     private fun cloudStatusBase(): String =
-        "备份 / 恢复 / 删除都不用填令牌或任何东西 · 最近备份：${MedicineCloudSync.lastSyncText(this)}\n" +
-                "点「备份记录」新建一份备份，点「恢复记录」选一份恢复。"
+        "最近备份：${MedicineCloudSync.lastSyncText(this)}"
 
     private fun updateCloudStatus() {
         cloudStatusTv.text = cloudStatusBase()
