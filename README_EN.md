@@ -23,10 +23,14 @@ so you only need to glance at it to check how much time is left.
 
 ---
 
-## Current Version & Recent Updates (v1.0.0.76)
+## Current Version & Recent Updates (v1.0.0.77)
 
-> Latest version: **v1.0.0.76** (versionCode 215). Download the latest APK from
+> Latest version: **v1.0.0.77** (versionCode 216). Download the latest APK from
 > [Releases](https://github.com/baigao110/daojishi/releases/latest) and install directly.
+
+What changed in v1.0.0.77:
+
+- **Cloud backups can be deleted, and restore selection is fixed**: the restore confirmation dialog now keeps its selected state correct — the first backup is really checked by default, and choosing another backup makes the highlighted item and the restored backup the same one. A "Delete records" button appears in the medicine calendar only when the cloud has at least one backup. It opens the same glass confirmation dialog, lists each backup with its time and normal / makeup day counts, and deletes one or more checked backups from the cloud. Deleting never changes local medicine records, and the backup count / button visibility refresh immediately. Backup, restore and delete are all token-free.
 
 What changed in v1.0.0.76:
 
@@ -164,10 +168,13 @@ Full update history: [Releases](https://github.com/baigao110/daojishi/releases).
   light red = missed, amber outline = today; future days cannot be recorded
   - Use the ‹ › arrows on top to change month; the bottom buttons record / undo today in one tap
   - Tap a past or today's cell to back-fill or undo a record
-- **Cloud backup (v1.0.0.76)**: multiple backups are kept in a fixed cloud file. Tap "Backup records"
+- **Cloud backup (v1.0.0.77)**: multiple backups are kept in a fixed cloud file. Tap "Backup records"
   to confirm and append one; tap "Restore records" to see every backup's time and normal / makeup day
-  counts and pick one to restore. Both backup and restore are anonymous — no token, recovery code or
-  cloud address needed.
+  counts and pick one to restore (the first one is checked by default, and tapping another one really
+  switches the restored backup). When backups exist, "Delete records" appears: the confirmation dialog
+  lists every backup's time and normal / makeup day counts, and one or more checked backups can be
+  deleted from the cloud. Deleting never touches local medicine records. Backup, restore and delete are
+  all anonymous — no token, recovery code or cloud address needed.
 - **It keeps reminding after you exit / close the app** (four layers of protection):
   - ① System alarm clock (`setAlarmClock`): highest priority, survives battery saver (Doze) and
     needs no exact-alarm permission
@@ -367,7 +374,7 @@ CountdownAndroid/
 │  ├─ UpdateCheckJobService.kt  JobScheduler background check
 │  ├─ UpdateCheckReceiver.kt    AlarmManager background check (fallback)
 │  ├─ MedicineReminder.kt       Medicine reminder: toggle / time / records / alarms / notifications
-│  ├─ MedicineCloudSync.kt      Token-free cloud backup of medicine records
+│  ├─ MedicineCloudSync.kt      Token-free cloud read / write / restore / selective delete of medicine records
 │  ├─ MedicineAlarmReceiver.kt  Medicine alarm: sends the notification when due, records on 「已吃药」
 │  ├─ MedicineCheckJobService.kt  Background inspection: remount alarms, fire missed reminders
 │  ├─ MedicineCalendarActivity.kt  Medicine calendar (month view of taken / missed, back-fillable)
