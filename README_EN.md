@@ -23,10 +23,14 @@ so you only need to glance at it to check how much time is left.
 
 ---
 
-## Current Version & Recent Updates (v1.0.0.75)
+## Current Version & Recent Updates (v1.0.0.76)
 
-> Latest version: **v1.0.0.75** (versionCode 214). Download the latest APK from
+> Latest version: **v1.0.0.76** (versionCode 215). Download the latest APK from
 > [Releases](https://github.com/baigao110/daojishi/releases/latest) and install directly.
+
+What changed in v1.0.0.76:
+
+- **No GitHub token for cloud backups**: backups and restores now read/write a fixed cloud file. The token field is gone from the app — nothing to fill in, no `public_repo` scope, no recovery code. Tap "Backup records" and confirm to append a new backup; tap "Restore records" to pick one. Both buttons keep the same glass style and confirmation dialogs. Nothing to fill in after reinstalling or switching phones, and older backups are kept.
 
 What changed in v1.0.0.75:
 
@@ -160,11 +164,10 @@ Full update history: [Releases](https://github.com/baigao110/daojishi/releases).
   light red = missed, amber outline = today; future days cannot be recorded
   - Use the ‹ › arrows on top to change month; the bottom buttons record / undo today in one tap
   - Tap a past or today's cell to back-fill or undo a record
-- **Cloud backup (v1.0.0.75)**: multiple backups are kept in the `backups` array of the fixed
-  repository file `medicine-records.json`. Tap "Backup records" to confirm and append one; tap
-  "Restore records" to see every backup's time and normal / makeup day counts and pick one to restore.
-  A GitHub token with the `public_repo` scope is needed for backups (stored on the device only);
-  restore is anonymous — no token or recovery code needed.
+- **Cloud backup (v1.0.0.76)**: multiple backups are kept in a fixed cloud file. Tap "Backup records"
+  to confirm and append one; tap "Restore records" to see every backup's time and normal / makeup day
+  counts and pick one to restore. Both backup and restore are anonymous — no token, recovery code or
+  cloud address needed.
 - **It keeps reminding after you exit / close the app** (four layers of protection):
   - ① System alarm clock (`setAlarmClock`): highest priority, survives battery saver (Doze) and
     needs no exact-alarm permission
@@ -364,7 +367,7 @@ CountdownAndroid/
 │  ├─ UpdateCheckJobService.kt  JobScheduler background check
 │  ├─ UpdateCheckReceiver.kt    AlarmManager background check (fallback)
 │  ├─ MedicineReminder.kt       Medicine reminder: toggle / time / records / alarms / notifications
-│  ├─ MedicineCloudSync.kt      Cloud backup of medicine records via a fixed repository file
+│  ├─ MedicineCloudSync.kt      Token-free cloud backup of medicine records
 │  ├─ MedicineAlarmReceiver.kt  Medicine alarm: sends the notification when due, records on 「已吃药」
 │  ├─ MedicineCheckJobService.kt  Background inspection: remount alarms, fire missed reminders
 │  ├─ MedicineCalendarActivity.kt  Medicine calendar (month view of taken / missed, back-fillable)
