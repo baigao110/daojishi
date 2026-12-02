@@ -10,6 +10,8 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.TextView
 import android.widget.Toast
 import java.util.Calendar
@@ -59,12 +61,7 @@ class MedicineCalendarActivity : Activity() {
         cloudStatusTv = findViewById(R.id.cloudStatusTv)
         cloudTokenEt.setText(MedicineCloudSync.token(this))
         updateCloudStatus()
-        findViewById<Button>(R.id.cloudSetupBtn).setOnClickListener { doCloudSetup() }
-        findViewById<Button>(R.id.cloudUploadBtn).setOnClickListener {
-            MedicineCloudSync.upload(this) { r ->
-                runOnUiThread { showCloudResult(r); updateCloudStatus() }
-            }
-        }
+        findViewById<Button>(R.id.cloudBackupBtn).setOnClickListener { confirmCloudBackup() }
         findViewById<Button>(R.id.cloudRestoreBtn).setOnClickListener { confirmCloudRestore() }
 
         shown.set(Calendar.DAY_OF_MONTH, 1)
@@ -116,12 +113,12 @@ class MedicineCalendarActivity : Activity() {
 
     // ---------------- v1.0.0.72：吃药记录云端备份 ----------------
 
-    /** 云端设置区的状态行：恢复始终可用（匿名读固定文件），令牌只影响自动上传。 */
+    /** 云端设置区的状态行：备份要令牌，恢复匿名免填。 */
     private fun updateCloudStatus() {
         cloudStatusTv.text = if (MedicineCloudSync.isConfigured(this)) {
-            "上传已开启（令牌只存本机）· 最近上传：${MedicineCloudSync.lastSyncText(this)}\n换机后不用填任何东西，直接点「恢复记录」即可。"
+            "云端备份已开启（令牌只存本机）· 最近备份：${MedicineCloudSync.lastSyncText(this)}\n点「备份记录」新建一份备份，点「恢复记录」选一份恢复。"
         } else {
-            "恢复记录随时可用：点「恢复记录」会匿名从云端固定位置找回记录，不用填令牌 / 恢复码。\n想让记录变动自动上传，才需要填 GitHub 令牌（勾 public_repo 权限）并点「连接云端」。"
+            "恢复随时可用：点「恢复记录」会先列出云端每份备份，选一份恢复，不用填令牌。\n想备份到云端，才需要填 GitHub 令牌（勾 public_repo 权限）后点「备份记录」。"
         }
     }
 
@@ -141,48 +138,139 @@ class MedicineCalendarActivity : Activity() {
         }
     }
 
-    /** 只需令牌即可连接（写入云端固定文件用），不再有「恢复码」概念。 */
-    private fun doCloudSetup() {
+    /**
+     * v1.0.0.75：点「备份记录」先匿名看一下云端已有几份备份，
+     * 按「没有备份 / 已有备份」显示不同确认文案，点确认才在云端新建一份备份。
+     */
+    private fun confirmCloudBackup() {
+        if (isFinishing) return
         val token = cloudTokenEt.text.toString()
-        if (token.isBlank()) {
-            Toast.makeText(this, "请先填 GitHub 令牌（勾 public_repo 权限）", Toast.LENGTH_SHORT).show()
-            return
-        }
-        val btn = findViewById<Button>(R.id.cloudSetupBtn)
+        val btn = findViewById<Button>(R.id.cloudBackupBtn)
         btn.isEnabled = false
-        MedicineCloudSync.setup(this, token) { r ->
+        MedicineCloudSync.listBackups(this) { listed ->
             runOnUiThread {
                 btn.isEnabled = true
-                showCloudResult(r)
-                if (r.ok) render()
-                updateCloudStatus()
+                if (isFinishing) return@runOnUiThread
+                if (!listed.ok) {
+                    showCloudResult(MedicineCloudSync.Result(false, listed.message)); return@runOnUiThread
+                }
+                val body = if (listed.backups.isEmpty()) {
+                    "云端目前没有吃药备份记录，现在是否要备份吃药记录到云端？\n\n" +
+                            "会把本机当前全部吃药记录（含正常 / 补记标志和每条的精确时间）存成云端第一份备份。"
+                } else {
+                    val sb = StringBuilder("云端目前有 ${listed.backups.size} 个吃药备份记录：\n")
+                    listed.backups.forEachIndexed { i, b ->
+                        sb.append("\n${i + 1}. ${b.timeText}")
+                        sb.append("\n   正常吃药 ${b.normal} 天 · 补记吃药 ${b.makeup} 天")
+                    }
+                    sb.append("\n\n现在是否要备份记录到云端，创建新的吃药备份记录？\n旧备份会保留，不会被覆盖。")
+                    sb.toString()
+                }
+                UpdateManager.showStyledDialog(
+                    this, "备份吃药记录到云端", "备份", "取消",
+                    onPositive = { doCloudBackup(token) }
+                ) { host -> host.addView(dialogText(body)) }
             }
         }
     }
 
-    /** 从云端恢复会覆盖本机记录，先按同款玻璃风格确认一次。 */
-    private fun confirmCloudRestore() {
-        UpdateManager.showStyledDialog(
-            this,
-            "从云端恢复吃药记录",
-            "恢复",
-            "取消",
-            onPositive = {
-                MedicineCloudSync.restore(this) { r ->
-                    runOnUiThread {
-                        showCloudResult(r)
-                        if (r.ok) render()
-                        updateCloudStatus()
-                    }
+    /** 真正执行云端备份：失败提示原因，成功后刷新状态。 */
+    private fun doCloudBackup(token: String) {
+        if (isFinishing) return
+        val btn = findViewById<Button>(R.id.cloudBackupBtn)
+        btn.isEnabled = false
+        MedicineCloudSync.backup(this, token) { r ->
+            runOnUiThread {
+                btn.isEnabled = true
+                showCloudResult(r)
+                if (r.ok) {
+                    cloudTokenEt.setText(MedicineCloudSync.token(this))
+                    updateCloudStatus()
                 }
             }
-        ) { content ->
-            content.addView(TextView(this).apply {
-                text = "会用云端那一份覆盖本机吃药记录（含补记标志和每条的精确时间）。\n不用填令牌 / 恢复码，重装或换机后直接点「恢复」即可。"
-                textSize = 14f
-                setTextColor(Color.parseColor("#FFEAF6FF"))
-            })
         }
+    }
+
+    /**
+     * v1.0.0.75：点「恢复记录」先匿名列出云端备份。
+     * 没有备份 → 只有一个「确定」按钮的提示框；有备份 → 在确认框里单选一份再恢复。
+     */
+    private fun confirmCloudRestore() {
+        if (isFinishing) return
+        val btn = findViewById<Button>(R.id.cloudRestoreBtn)
+        btn.isEnabled = false
+        MedicineCloudSync.listBackups(this) { listed ->
+            runOnUiThread {
+                btn.isEnabled = true
+                if (isFinishing) return@runOnUiThread
+                if (!listed.ok) {
+                    showCloudResult(MedicineCloudSync.Result(false, listed.message)); return@runOnUiThread
+                }
+                if (listed.backups.isEmpty()) {
+                    UpdateManager.showStyledDialog(
+                        this, "从云端恢复吃药记录", "确定", null
+                    ) { host ->
+                        host.addView(dialogText("云端目前没有吃药备份记录，无法从云端恢复。\n\n请先在本机点「备份记录」上传一份，再来恢复。"))
+                    }
+                    return@runOnUiThread
+                }
+
+                var group: RadioGroup? = null
+                val intro = "云端目前有 ${listed.backups.size} 个吃药备份记录：\n" +
+                        "现在是否要从云端恢复吃药记录？\n" +
+                        "选择某一个吃药备份记录点击确定，完成吃药记录恢复动作。"
+                UpdateManager.showStyledDialog(
+                    this, "从云端恢复吃药记录", "确定", "取消",
+                    onPositive = {
+                        val picked = pickedBackupIndex(group, listed.backups.size)
+                        if (picked < 0) {
+                            Toast.makeText(this, "请先选一份要恢复的备份", Toast.LENGTH_SHORT).show()
+                            return@showStyledDialog
+                        }
+                        val id = listed.backups[picked].id
+                        btn.isEnabled = false
+                        MedicineCloudSync.restore(this, id) { r ->
+                            runOnUiThread {
+                                btn.isEnabled = true
+                                showCloudResult(r)
+                                if (r.ok) render()
+                                updateCloudStatus()
+                            }
+                        }
+                    }
+                ) { host ->
+                    host.addView(dialogText(intro))
+                    val rg = RadioGroup(this)
+                    rg.orientation = LinearLayout.VERTICAL
+                    listed.backups.forEachIndexed { i, b ->
+                        val rb = RadioButton(this)
+                        rb.text = "${i + 1}. ${b.timeText}\n   正常 ${b.normal} 天 · 补记 ${b.makeup} 天"
+                        rb.setTextColor(Color.parseColor("#FFEAF6FF"))
+                        rb.textSize = 13f
+                        rb.isChecked = i == 0
+                        val lp = RadioGroup.LayoutParams(
+                            RadioGroup.LayoutParams.MATCH_PARENT,
+                            RadioGroup.LayoutParams.WRAP_CONTENT
+                        )
+                        lp.topMargin = dp(6)
+                        rb.layoutParams = lp
+                        rg.addView(rb)
+                    }
+                    group = rg
+                    host.addView(rg)
+                }
+            }
+        }
+    }
+
+    /** 取确认框里当前选中的备份下标（默认第一份）。 */
+    private fun pickedBackupIndex(group: RadioGroup?, size: Int): Int {
+        if (group == null || size <= 0) return -1
+        for (i in 0 until group.childCount) {
+            val rb = group.getChildAt(i)
+            if (rb is RadioButton && rb.isChecked) return if (i < size) i else -1
+        }
+        return -1
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
