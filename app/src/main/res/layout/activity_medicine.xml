@@ -219,7 +219,7 @@
             android:textColor="#001018"
             android:background="@drawable/circle_btn" />
 
-        <!-- v1.0.0.72：吃药记录云端备份（仓库固定文件，恢复匿名免填，令牌只存本机） -->
+        <!-- v1.0.0.76：吃药记录云端备份（备份 / 恢复都免令牌，什么都不用填） -->
         <View
             android:layout_width="match_parent"
             android:layout_height="1dp"
@@ -236,26 +236,13 @@
             android:textSize="15sp"
             android:textStyle="bold" />
 
-        <EditText
-            android:id="@+id/cloudTokenEt"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:background="@drawable/field_bg"
-            android:hint="GitHub 令牌（勾 public_repo 权限，仅备份要用）"
-            android:inputType="textPassword"
-            android:padding="12dp"
-            android:textColor="#FFFFFF"
-            android:textColorHint="#666680"
-            android:textSize="14sp" />
-
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:gravity="center"
             android:lineSpacingExtra="3dp"
-            android:text="云端地址和恢复码都不用填：点「备份记录」会把本机当前记录作为一份新备份存到云端；点「恢复记录」会先列出云端每份备份的时间和正常 / 补记天数，选一份恢复。令牌只在本机备份时用。"
+            android:text="不用填令牌 / 恢复码 / 任何地址：点「备份记录」会把本机当前记录作为一份新备份存到云端；点「恢复记录」会先列出云端每份备份的时间和正常 / 补记天数，选一份恢复。换机 / 重装照样能恢复。"
             android:textColor="#FFA8B3CC"
             android:textSize="12sp" />
 
@@ -309,7 +296,7 @@
             android:lineSpacingExtra="3dp"
             android:textColor="#FFA8B3CC"
             android:textSize="12sp"
-            android:text="点过去的或今天的日期可以补记 / 撤销，会先弹提示框问一声：选「是」才记 / 才撤，选「否」什么都不改。\n补记的时间记为当前时间，日历格子和本月记录都会标上「补记」，统计里也能看到本月补记 / 正常记录各多少天。\n提醒时间、次数和服药时机可以在「关于」页或上面按钮设置。\n云端备份写在仓库固定文件里：令牌只留在本机、备份时才用；点「备份记录」新建一份备份，点「恢复记录」先看云端有哪些备份再选一份恢复。" />
+            android:text="点过去的或今天的日期可以补记 / 撤销，会先弹提示框问一声：选「是」才记 / 才撤，选「否」什么都不改。\n补记的时间记为当前时间，日历格子和本月记录都会标上「补记」，统计里也能看到本月补记 / 正常记录各多少天。\n提醒时间、次数和服药时机可以在「关于」页或上面按钮设置。\n云端备份不用填令牌：点「备份记录」新建一份备份，点「恢复记录」先看云端有哪些备份再选一份恢复。" />
 
     </LinearLayout>
 
