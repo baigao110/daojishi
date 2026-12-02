@@ -558,6 +558,8 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         UpdateManager.refreshCurrentVersion(applicationContext)
         setContentView(R.layout.activity_main)
+        // v1.0.0.76：云端备份静默保活（每 7 天最多一次，失败无感）
+        MedicineCloudSync.touch(this)
 
         removedPrefs = getSharedPreferences("builtin_removed", MODE_PRIVATE)
         removedBuiltIns.clear()
