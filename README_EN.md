@@ -23,10 +23,14 @@ so you only need to glance at it to check how much time is left.
 
 ---
 
-## Current Version & Recent Updates (v1.0.0.80)
+## Current Version & Recent Updates (v1.0.0.81)
 
-> Latest version: **v1.0.0.80** (versionCode 219). Download the latest APK from
+> Latest version: **v1.0.0.81** (versionCode 220). Download the latest APK from
 > [Releases](https://github.com/baigao110/daojishi/releases/latest) and install directly.
+
+What changed in v1.0.0.81:
+
+- **Amount range follows the unit**: pick 年 (year) and the number goes 1–9999; 月 (month) 1–12; 日 (day) 1–31; 时 / 分 / 秒 (hour / minute / second) 1–60. Changing the unit clamps the current number into the new range (99 becomes 12 when switching to months), so an unavailable value is never shown. Long lists (years) use a recycling list that scrolls smoothly and opens near the current value. The future end time is still previewed live, down to the second.
 
 What changed in v1.0.0.80:
 
@@ -130,7 +134,7 @@ Full update history: [Releases](https://github.com/baigao110/daojishi/releases).
 ### Countdown management
 
 - **Free add / edit / delete**: title, target date-time and note are all editable
-- **Timer (v1.0.0.79, refined in v1.0.0.80)**: bottom-right "＋" → timer, pick the amount (1–120) and the year / month / day / hour / minute / second from two matching glass dropdowns, with the future end time previewed live. Dropdowns hug their buttons, and the fan-menu buttons have wider spacing. OK creates a second-precise countdown; Cancel leaves the list untouched
+- **Timer (v1.0.0.79, refined in v1.0.0.81)**: bottom-right "＋" → timer, pick the amount and the year / month / day / hour / minute / second from two matching glass dropdowns, with the future end time previewed live. The number range depends on the unit: year 1–9999 / month 1–12 / day 1–31 / hour·minute·second 1–60. Dropdowns hug their buttons, and the fan-menu buttons have wider spacing. OK creates a second-precise countdown; Cancel leaves the list untouched
 - **12 display modes** (cycle through them with the 「模式」 Mode button on a card; the mode always
   outputs the unit you picked — the format never changes automatically with the remaining time):
 
