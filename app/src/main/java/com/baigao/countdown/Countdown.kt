@@ -558,6 +558,9 @@ data class Countdown(
     var soundEnabled: Boolean = false,         // v163：内置项自己那颗「启用自定义提示音」开关；旧数据按老口径落地
     var paused: Boolean = false,               // v177：华都云境悦府购买正计时「暂停/开始」开关
     var pausedAt: Long = 0L,                   // v177：暂停那一刻的墙钟毫秒，用于恢复/冻结显示
+    // v1.0.0.79：计时器（加号菜单新建的那种）的原始时长。>0 表示该条要精确到秒，
+    // 读取时不能被 alignToMinute() 抹掉尾数（普通倒计时仍按老规矩对齐整分）。
+    var timerDurationMillis: Long = 0L,
 ) {
     /** 是否为系统内置倒计时（当日 / 当月 / 华都云境悦府 / GTA6）——内置项不可删除 */
     fun isBuiltIn(): Boolean = builtIn != BuiltIn.NONE
