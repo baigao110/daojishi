@@ -18,8 +18,6 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
-import android.text.InputType
-import android.text.TextWatcher
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.MotionEvent
@@ -29,7 +27,6 @@ import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import android.widget.Button
 import android.widget.CheckBox
-import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.PopupWindow
@@ -741,19 +738,18 @@ class MainActivity : Activity() {
         menuBackdrop.alpha = 0f
         menuBackdrop.animate().alpha(1f).setDuration(160).start()
 
-        // 扇形菜单（speed-dial 风格）：五项都是 40dp 青色玻璃圆钮，锚定在右下角「+」按钮处，
-        // 打开时沿同一半径(R≈115dp)的弧线、按 15°→95° 均匀张成扇形，紧紧贴着「+」按钮四周散开（贴近包围）。
-        // 圆钮更小（40dp）所以能把半径收到 115dp，五项真正紧凑地贴近加号四周排成扇形，互不重叠；
-        // 「找回小内置」是条件项（仅当确有内置不在列表时出现）。
+        // 扇形菜单（speed-dial 风格）：五项都是 40dp 青色玻璃圆钮，锚定在右下角「+」按钮处。
+        // v1.0.0.80：把半径从 115dp 放大到 160dp，相邻圆钮中心距约 56dp、净间隙约 16dp，
+        // 手指点的时候不容易误触到隔壁那颗；仍沿同一条弧线按 20° 一张开，顺序不变。
         // 角度映射：About(15°) → Medicine(35°) → Timer(55°) → Add(75°) → Restore(95°，条件项)
-        animateItemOut(menuItemAbout, -dp(30), -dp(111), 195)
-        animateItemOut(menuItemMedicine, -dp(66), -dp(94), 130)
-        animateItemOut(menuItemTimer, -dp(94), -dp(66), 65)
-        animateItemOut(menuItemAdd, -dp(111), -dp(30), 0)
+        animateItemOut(menuItemAbout, -dp(41), -dp(155), 195)
+        animateItemOut(menuItemMedicine, -dp(92), -dp(131), 130)
+        animateItemOut(menuItemTimer, -dp(131), -dp(92), 65)
+        animateItemOut(menuItemAdd, -dp(155), -dp(41), 0)
         // 「恢复内置」只在确实有内置倒计时不在列表里时才出现；
         // 全部都在列表时整项隐藏，点了加号也不会出现这一项。
         if (missingBuiltIns().isNotEmpty()) {
-            animateItemOut(menuItemRestore, -dp(115), dp(10), 260)
+            animateItemOut(menuItemRestore, -dp(159), dp(14), 260)
         } else {
             menuItemRestore.visibility = View.GONE
             menuItemRestore.alpha = 0f
@@ -1163,20 +1159,39 @@ class MainActivity : Activity() {
             View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
         )
-        val panelH = panel.measuredHeight
+        val rawH = panel.measuredHeight
+        // v1.0.0.80：项数多时给面板加滚动，最高约半屏，别把整屏都盖住。
+        val maxH = (screenH * 0.5f).toInt().coerceAtLeast((160 * d).toInt())
+        val content: View
+        val panelH: Int
+        if (rawH > maxH) {
+            panel.setBackgroundResource(0)
+            val sv = ScrollView(this).apply {
+                setBackgroundResource(R.drawable.glass_card_strong)
+                elevation = 8f
+                addView(panel, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ))
+            }
+            content = sv
+            panelH = maxH
+        } else {
+            content = panel
+            panelH = rawH
+        }
 
+        // v1.0.0.80：改用 showAsDropDown 贴着触发按钮弹，间距只有 2dp。
+        // 之前用 showAtLocation(NO_GRAVITY) 传屏幕坐标，在对话框这类子窗口里
+        // 坐标基准会偏一大截，年/月/日那层面板就飘到按钮下方很远的地方。
+        // showAsDropDown 用锚点自己的窗口坐标，还会自动在下方放不下时翻到上方。
         val loc = IntArray(2)
         anchor.getLocationOnScreen(loc)
         val x = loc[0].coerceIn(margin, maxOf(margin, screenW - w - margin))
-        val below = loc[1] + anchor.height + (4 * d).toInt()
-        val above = loc[1] - panelH - (4 * d).toInt()
-        // 下面放不下就翻到按钮上方（上面也放不下就还是往下弹，宁可截一点也别弹到屏幕外）
-        val y = if (below + panelH > screenH - margin && above > margin) above else below
-
-        val popup = PopupWindow(panel, w, panelH, true)
+        val popup = PopupWindow(content, w, panelH, true)
         popup.isOutsideTouchable = true
         popup.setOnDismissListener { if (pickPopup === popup) pickPopup = null }
-        popup.showAtLocation(anchor.rootView, Gravity.NO_GRAVITY, x, y)
+        popup.showAsDropDown(anchor, x - loc[0], (2 * d).toInt())
         pickPopup = popup
     }
 
@@ -1513,28 +1528,30 @@ class MainActivity : Activity() {
 
     /**
      * v1.0.0.79：加号菜单里的「计时器」。
+     * v1.0.0.80：数字从手输改成点开玻璃下拉框挑（1～120），单位下拉框紧贴按钮。
      *
-     * 弹同款玻璃确认框：填数字 + 下拉框挑 年 / 月 / 日 / 时 / 分 / 秒，
+     * 弹同款玻璃确认框：下拉框挑数字 + 下拉框挑 年 / 月 / 日 / 时 / 分 / 秒，
      * 下方实时预览「现在 + 这个时长」的精确结束时刻；点「确定」就按这个目标时刻
      * 新建一条普通倒计时（颜色 / 模式 / 动画 / 悬浮窗 / 提示音与其它倒计时完全一致），
      * 点「取消」什么也不做。计时器目标精确到秒，不会被普通倒计时的「对齐整分」改写。
      */
     private fun showTimerDialog() {
         val units = arrayOf("年", "月", "日", "时", "分", "秒")
+        val amountOptions = (1..120).toList()
         val calendarFields = intArrayOf(
             Calendar.YEAR, Calendar.MONTH, Calendar.DAY_OF_MONTH,
             Calendar.HOUR_OF_DAY, Calendar.MINUTE, Calendar.SECOND
         )
         val fmt = SimpleDateFormat("yyyy年MM月dd日 HH:mm:ss", Locale.getDefault())
         var unitIndex = 4 // 默认「分钟」
+        var amount = 5    // 默认 5
         var timerDialogRef: AlertDialog? = null
 
-        val amountEt = EditText(this)
+        val amountBtn = TextView(this)
         val previewTv = TextView(this)
         val unitBtn = TextView(this)
 
-        fun amountValue(): Int =
-            amountEt.text.toString().trim().toLongOrNull()?.coerceIn(1, 99999)?.toInt() ?: 0
+        fun amountValue(): Int = amount
 
         fun targetOf(amount: Int, now: Long): Long {
             val cal = Calendar.getInstance()
@@ -1544,40 +1561,45 @@ class MainActivity : Activity() {
         }
 
         fun refreshPreview() {
-            val amount = amountValue()
-            val ok = amount > 0 && amountEt.text.toString().trim().toLongOrNull() != null
+            val value = amountValue()
+            val ok = value > 0
             timerDialogRef?.findViewById<Button>(R.id.dialogPositive)?.isEnabled = ok
             if (!ok) {
-                previewTv.text = "请输入 1～99999 之间的时长"
+                previewTv.text = "请选择一个计时时长"
                 previewTv.setTextColor(Color.parseColor("#FFC6D5EF"))
                 return
             }
-            val target = targetOf(amount, System.currentTimeMillis())
+            val target = targetOf(value, System.currentTimeMillis())
             previewTv.text =
                 "将在 ${fmt.format(java.util.Date(target))} 结束\n" +
-                        "（从现在起 ${amount}${units[unitIndex]}后，精确到秒）"
+                        "（从现在起 ${value}${units[unitIndex]}后，精确到秒）"
             previewTv.setTextColor(Color.parseColor("#FFEAF6FF"))
+        }
+
+        fun applyAmountLabel() {
+            amountBtn.text = "$amount ▾"
         }
 
         fun applyUnitLabel() {
             unitBtn.text = "${units[unitIndex]} ▾"
         }
 
-        amountEt.apply {
-            inputType = InputType.TYPE_CLASS_NUMBER
-            setText("5")
-            setSelection(text.length)
+        applyAmountLabel()
+        amountBtn.apply {
             textSize = 15f
             gravity = Gravity.CENTER
+            minimumWidth = dp(72)
             setTextColor(Color.parseColor("#FFEAF6FF"))
-            setHintTextColor(Color.parseColor("#FF9AA0B5"))
             setBackgroundResource(R.drawable.glass_chip)
             setPadding(dp(12), dp(10), dp(12), dp(10))
-            addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-                override fun afterTextChanged(s: android.text.Editable?) = refreshPreview()
-            })
+            setOnClickListener {
+                val items = amountOptions.map { 0xFF00FFFF.toInt() to it.toString() }
+                showPickPopup(this, items, amount - 1) { picked ->
+                    amount = amountOptions[picked]
+                    applyAmountLabel()
+                    refreshPreview()
+                }
+            }
         }
         applyUnitLabel()
         unitBtn.apply {
@@ -1619,14 +1641,14 @@ class MainActivity : Activity() {
             positiveText = "确定",
             negativeText = "取消",
             onPositive = {
-                val amount = amountValue()
-                if (amount <= 0) {
-                    Toast.makeText(this, "请输入有效的计时时长", Toast.LENGTH_SHORT).show()
+                val value = amountValue()
+                if (value <= 0) {
+                    Toast.makeText(this, "请先选择一个计时时长", Toast.LENGTH_SHORT).show()
                     return@showStyledDialog
                 }
                 val now = System.currentTimeMillis()
-                val target = targetOf(amount, now)
-                val durationLabel = "$amount${units[unitIndex]}"
+                val target = targetOf(value, now)
+                val durationLabel = "$value${units[unitIndex]}"
                 val endText = fmt.format(java.util.Date(target))
                 var title = "计时器 · $durationLabel"
                 var seq = 2
@@ -1661,7 +1683,7 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(0, dp(10), 0, dp(2))
-                addView(amountEt, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                addView(amountBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                 addView(unitBtn, LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
