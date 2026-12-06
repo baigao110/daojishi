@@ -46,7 +46,10 @@ object CountdownStore {
     fun parse(o: JSONObject): Countdown {
         val rawTarget = o.optLong("targetTime", 0L)
         val builtIn = o.optInt("builtIn", BuiltIn.NONE)
-        val target = if (rawTarget > 0 && builtIn == BuiltIn.NONE) {
+        // v1.0.0.79：计时器的目标时刻是自己按「现在 + 时长」算出来的，精确到秒，
+        // 不能被普通倒计时那套「对齐整分」改写，否则选 5 分钟会变成 4 分 38 秒。
+        val timerDuration = o.optLong("timerDurationMillis", 0L)
+        val target = if (rawTarget > 0 && builtIn == BuiltIn.NONE && timerDuration <= 0L) {
             alignToMinute(rawTarget)
         } else rawTarget
         return Countdown(
@@ -88,6 +91,7 @@ object CountdownStore {
             // v177：华都云境悦府购买正计时的「暂停 / 开始」状态
             paused = o.optBoolean("paused", false),
             pausedAt = o.optLong("pausedAt", 0L),
+            timerDurationMillis = timerDuration,
         )
     }
 
@@ -116,6 +120,7 @@ object CountdownStore {
         o.put("soundEnabled", c.soundEnabled)
         o.put("paused", c.paused)
         o.put("pausedAt", c.pausedAt)
+        o.put("timerDurationMillis", c.timerDurationMillis)
         return o
     }
 
