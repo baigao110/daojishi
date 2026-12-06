@@ -18,6 +18,8 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.text.InputType
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.MotionEvent
@@ -27,6 +29,7 @@ import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import android.widget.Button
 import android.widget.CheckBox
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.PopupWindow
@@ -34,7 +37,10 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Collections
+import java.util.Locale
 
 class MainActivity : Activity() {
 
@@ -131,6 +137,8 @@ class MainActivity : Activity() {
     private lateinit var menuItemAbout: View
     private lateinit var menuItemRestore: View
     private lateinit var menuItemMedicine: View
+    /** v1.0.0.79：加号扇形菜单里的「计时器」入口。 */
+    private lateinit var menuItemTimer: View
     private var menuOpen = false
 
     /** 主界面每秒刷新一次，让列表里的倒计时数字实时跳动（风格与悬浮窗一致）。 */
@@ -583,13 +591,14 @@ class MainActivity : Activity() {
         listContainer = findViewById(R.id.listContainer)
         dragLayer = findViewById(R.id.dragLayer)
 
-        // 扇形菜单：加号 -> 弹出“添加倒计时 / 吃药提醒 / 关于”；点空白收起
+        // 扇形菜单：加号 -> 弹出“添加倒计时 / 计时器 / 吃药提醒 / 关于”；点空白收起
         addBtn = findViewById(R.id.addBtn)
         menuBackdrop = findViewById(R.id.menuBackdrop)
         menuItemAdd = findViewById(R.id.menuItemAdd)
         menuItemAbout = findViewById(R.id.menuItemAbout)
         menuItemRestore = findViewById(R.id.menuItemRestore)
         menuItemMedicine = findViewById(R.id.menuItemMedicine)
+        menuItemTimer = findViewById(R.id.menuItemTimer)
 
         addBtn.setOnClickListener { toggleMenu() }
         menuBackdrop.setOnClickListener { closeMenu() }
@@ -597,6 +606,11 @@ class MainActivity : Activity() {
             if (!menuOpen) return@setOnClickListener
             closeMenu()
             startActivityForResult(Intent(this, AddEditActivity::class.java), REQ_EDIT)
+        }
+        menuItemTimer.setOnClickListener {
+            if (!menuOpen) return@setOnClickListener
+            closeMenu()
+            showTimerDialog()
         }
         menuItemAbout.setOnClickListener {
             if (!menuOpen) return@setOnClickListener
@@ -727,18 +741,19 @@ class MainActivity : Activity() {
         menuBackdrop.alpha = 0f
         menuBackdrop.animate().alpha(1f).setDuration(160).start()
 
-        // 扇形菜单（speed-dial 风格）：四个项都是 40dp 青色玻璃圆钮，锚定在右下角「+」按钮处，
-        // 打开时沿同一半径(R=115dp)的弧线、按 15°→93° 均匀张成扇形，紧紧贴着「+」按钮四周散开（贴近包围）。
-        // 圆钮更小（40dp）所以能把半径收到 115dp，四项真正紧凑地贴近加号四周排成扇形，互不重叠；
+        // 扇形菜单（speed-dial 风格）：五项都是 40dp 青色玻璃圆钮，锚定在右下角「+」按钮处，
+        // 打开时沿同一半径(R≈115dp)的弧线、按 15°→95° 均匀张成扇形，紧紧贴着「+」按钮四周散开（贴近包围）。
+        // 圆钮更小（40dp）所以能把半径收到 115dp，五项真正紧凑地贴近加号四周排成扇形，互不重叠；
         // 「找回小内置」是条件项（仅当确有内置不在列表时出现）。
-        // 角度映射：About(正上偏左15°) → Medicine(41°) → Add(67°) → Restore(水平左93°，条件项)
-        animateItemOut(menuItemAbout, -dp(38), -dp(119), 130)
-        animateItemOut(menuItemMedicine, -dp(83), -dp(95), 65)
-        animateItemOut(menuItemAdd, -dp(114), -dp(53), 0)
+        // 角度映射：About(15°) → Medicine(35°) → Timer(55°) → Add(75°) → Restore(95°，条件项)
+        animateItemOut(menuItemAbout, -dp(30), -dp(111), 195)
+        animateItemOut(menuItemMedicine, -dp(66), -dp(94), 130)
+        animateItemOut(menuItemTimer, -dp(94), -dp(66), 65)
+        animateItemOut(menuItemAdd, -dp(111), -dp(30), 0)
         // 「恢复内置」只在确实有内置倒计时不在列表里时才出现；
-        // 四个都在列表时整项隐藏，点了加号也不会出现这一项。
+        // 全部都在列表时整项隐藏，点了加号也不会出现这一项。
         if (missingBuiltIns().isNotEmpty()) {
-            animateItemOut(menuItemRestore, -dp(123), -dp(2), 195)
+            animateItemOut(menuItemRestore, -dp(115), dp(10), 260)
         } else {
             menuItemRestore.visibility = View.GONE
             menuItemRestore.alpha = 0f
@@ -752,9 +767,10 @@ class MainActivity : Activity() {
         menuBackdrop.animate().alpha(0f).setDuration(160)
             .withEndAction { menuBackdrop.visibility = View.GONE }.start()
         animateItemIn(menuItemAdd, 0)
-        animateItemIn(menuItemMedicine, 65)
-        animateItemIn(menuItemAbout, 130)
-        animateItemIn(menuItemRestore, 195)
+        animateItemIn(menuItemTimer, 65)
+        animateItemIn(menuItemMedicine, 130)
+        animateItemIn(menuItemAbout, 195)
+        animateItemIn(menuItemRestore, 260)
         addBtn.animate().rotation(0f).setDuration(200).start()
     }
 
@@ -1494,6 +1510,173 @@ class MainActivity : Activity() {
                 || data.none { it.builtIn == t })
                 && !CountdownStore.isMissionDone(this, t)
         }
+
+    /**
+     * v1.0.0.79：加号菜单里的「计时器」。
+     *
+     * 弹同款玻璃确认框：填数字 + 下拉框挑 年 / 月 / 日 / 时 / 分 / 秒，
+     * 下方实时预览「现在 + 这个时长」的精确结束时刻；点「确定」就按这个目标时刻
+     * 新建一条普通倒计时（颜色 / 模式 / 动画 / 悬浮窗 / 提示音与其它倒计时完全一致），
+     * 点「取消」什么也不做。计时器目标精确到秒，不会被普通倒计时的「对齐整分」改写。
+     */
+    private fun showTimerDialog() {
+        val units = arrayOf("年", "月", "日", "时", "分", "秒")
+        val calendarFields = intArrayOf(
+            Calendar.YEAR, Calendar.MONTH, Calendar.DAY_OF_MONTH,
+            Calendar.HOUR_OF_DAY, Calendar.MINUTE, Calendar.SECOND
+        )
+        val fmt = SimpleDateFormat("yyyy年MM月dd日 HH:mm:ss", Locale.getDefault())
+        var unitIndex = 4 // 默认「分钟」
+        var timerDialogRef: AlertDialog? = null
+
+        val amountEt = EditText(this)
+        val previewTv = TextView(this)
+        val unitBtn = TextView(this)
+
+        fun amountValue(): Int =
+            amountEt.text.toString().trim().toLongOrNull()?.coerceIn(1, 99999)?.toInt() ?: 0
+
+        fun targetOf(amount: Int, now: Long): Long {
+            val cal = Calendar.getInstance()
+            cal.timeInMillis = now
+            cal.add(calendarFields[unitIndex], amount)
+            return cal.timeInMillis
+        }
+
+        fun refreshPreview() {
+            val amount = amountValue()
+            val ok = amount > 0 && amountEt.text.toString().trim().toLongOrNull() != null
+            timerDialogRef?.findViewById<Button>(R.id.dialogPositive)?.isEnabled = ok
+            if (!ok) {
+                previewTv.text = "请输入 1～99999 之间的时长"
+                previewTv.setTextColor(Color.parseColor("#FFC6D5EF"))
+                return
+            }
+            val target = targetOf(amount, System.currentTimeMillis())
+            previewTv.text =
+                "将在 ${fmt.format(java.util.Date(target))} 结束\n" +
+                        "（从现在起 ${amount}${units[unitIndex]}后，精确到秒）"
+            previewTv.setTextColor(Color.parseColor("#FFEAF6FF"))
+        }
+
+        fun applyUnitLabel() {
+            unitBtn.text = "${units[unitIndex]} ▾"
+        }
+
+        amountEt.apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText("5")
+            setSelection(text.length)
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#FFEAF6FF"))
+            setHintTextColor(Color.parseColor("#FF9AA0B5"))
+            setBackgroundResource(R.drawable.glass_chip)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(s: android.text.Editable?) = refreshPreview()
+            })
+        }
+        applyUnitLabel()
+        unitBtn.apply {
+            textSize = 15f
+            gravity = Gravity.CENTER
+            minimumWidth = dp(78)
+            setTextColor(Color.parseColor("#FFEAF6FF"))
+            setBackgroundResource(R.drawable.glass_chip)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setOnClickListener {
+                val items = units.mapIndexed { i, u -> 0xFF00FFFF.toInt() to u }
+                showPickPopup(this, items, unitIndex) { picked ->
+                    unitIndex = picked
+                    applyUnitLabel()
+                    refreshPreview()
+                }
+            }
+        }
+        previewTv.apply {
+            textSize = 14f
+            setLineSpacing(2f, 1.25f)
+            setShadowLayer(2f, 0f, 1f, Color.parseColor("#CC000000"))
+            setPadding(dp(4), dp(10), dp(4), dp(2))
+        }
+
+        val handler = Handler(Looper.getMainLooper())
+        val previewTick = object : Runnable {
+            override fun run() {
+                if (timerDialogRef?.isShowing == true) {
+                    refreshPreview()
+                    handler.postDelayed(this, 1000L)
+                }
+            }
+        }
+
+        timerDialogRef = UpdateManager.showStyledDialog(
+            activity = this,
+            title = "添加计时器",
+            positiveText = "确定",
+            negativeText = "取消",
+            onPositive = {
+                val amount = amountValue()
+                if (amount <= 0) {
+                    Toast.makeText(this, "请输入有效的计时时长", Toast.LENGTH_SHORT).show()
+                    return@showStyledDialog
+                }
+                val now = System.currentTimeMillis()
+                val target = targetOf(amount, now)
+                val durationLabel = "$amount${units[unitIndex]}"
+                val endText = fmt.format(java.util.Date(target))
+                var title = "计时器 · $durationLabel"
+                var seq = 2
+                while (data.any { it.title == title }) {
+                    title = "计时器 · $durationLabel ($seq)"
+                    seq++
+                }
+                val timer = Countdown(
+                    title = title,
+                    targetTime = target,
+                    displayMode = CountdownFormatter.MODE_STANDARD,
+                    remark = "将于 $endText 结束（$durationLabel 后）",
+                    isVisible = true,
+                    soundEnabled = true,
+                    timerDurationMillis = target - now
+                )
+                data.add(0, timer)
+                CountdownStore.save(this, data)
+                rebuildList()
+                syncService(true)
+                Toast.makeText(this, "计时器已开始：$durationLabel，到 $endText 结束", Toast.LENGTH_SHORT)
+                    .show()
+            }
+        ) { host ->
+            host.addView(TextView(this).apply {
+                text = "计时时长"
+                setTextColor(Color.parseColor("#00FFFF"))
+                textSize = 15f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+            })
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(10), 0, dp(2))
+                addView(amountEt, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                addView(unitBtn, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginStart = dp(8) })
+            }
+            host.addView(row)
+            host.addView(previewTv)
+            refreshPreview()
+        }
+        timerDialogRef?.setOnDismissListener {
+            dismissPickPopup()
+            handler.removeCallbacks(previewTick)
+        }
+        handler.postDelayed(previewTick, 1000L)
+    }
 
     /**
      * 弹出「恢复内置倒计时」对话框（点加号菜单里的「恢复内置」）。
