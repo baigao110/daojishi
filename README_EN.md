@@ -23,10 +23,14 @@ so you only need to glance at it to check how much time is left.
 
 ---
 
-## Current Version & Recent Updates (v1.0.0.81)
+## Current Version & Recent Updates (v1.0.0.82)
 
-> Latest version: **v1.0.0.81** (versionCode 220). Download the latest APK from
+> Latest version: **v1.0.0.82** (versionCode 221). Download the latest APK from
 > [Releases](https://github.com/baigao110/daojishi/releases/latest) and install directly.
+
+What changed in v1.0.0.82:
+
+- **Type the timer amount directly**: the amount dropdown now has a "direct input" field and a "Use" button at the top — type a number and tap Use (or press Enter) instead of scrolling through thousands of entries. The allowed range follows the unit (year 1–9999 / month 1–12 / day 1–31 / hour·minute·second 1–60); empty or out-of-range values are rejected with a hint. Picking from the list still works as before, and the end time is still previewed live, down to the second.
 
 What changed in v1.0.0.81:
 
@@ -134,7 +138,7 @@ Full update history: [Releases](https://github.com/baigao110/daojishi/releases).
 ### Countdown management
 
 - **Free add / edit / delete**: title, target date-time and note are all editable
-- **Timer (v1.0.0.79, refined in v1.0.0.81)**: bottom-right "＋" → timer, pick the amount and the year / month / day / hour / minute / second from two matching glass dropdowns, with the future end time previewed live. The number range depends on the unit: year 1–9999 / month 1–12 / day 1–31 / hour·minute·second 1–60. Dropdowns hug their buttons, and the fan-menu buttons have wider spacing. OK creates a second-precise countdown; Cancel leaves the list untouched
+- **Timer (v1.0.0.79, refined in v1.0.0.82)**: bottom-right "＋" → timer, pick the amount and the year / month / day / hour / minute / second from two matching glass dropdowns, with the future end time previewed live. The number range depends on the unit: year 1–9999 / month 1–12 / day 1–31 / hour·minute·second 1–60, and the amount dropdown also lets you type a number and tap "Use". Dropdowns hug their buttons, and the fan-menu buttons have wider spacing. OK creates a second-precise countdown; Cancel leaves the list untouched
 - **12 display modes** (cycle through them with the 「模式」 Mode button on a card; the mode always
   outputs the unit you picked — the format never changes automatically with the remaining time):
 
