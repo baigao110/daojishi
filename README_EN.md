@@ -23,10 +23,14 @@ so you only need to glance at it to check how much time is left.
 
 ---
 
-## Current Version & Recent Updates (v1.0.0.79)
+## Current Version & Recent Updates (v1.0.0.80)
 
-> Latest version: **v1.0.0.79** (versionCode 218). Download the latest APK from
+> Latest version: **v1.0.0.80** (versionCode 219). Download the latest APK from
 > [Releases](https://github.com/baigao110/daojishi/releases/latest) and install directly.
+
+What changed in v1.0.0.80:
+
+- **Timer refinements**: the bottom-right "＋" fan menu now uses a larger radius, leaving about 16dp of clear space between the round buttons so they are no longer easy to mis-tap. In the timer dialog, the 年 / 月 / 日 / 时 / 分 / 秒 dropdown now opens right against its button (only 2dp apart) and scrolls with a half-screen cap when there are many entries. The amount is now chosen from the same glass dropdown (1–120) instead of being typed in; the future end time is still previewed live, "OK" starts the timer and "Cancel" changes nothing.
 
 What changed in v1.0.0.79:
 
@@ -126,7 +130,7 @@ Full update history: [Releases](https://github.com/baigao110/daojishi/releases).
 ### Countdown management
 
 - **Free add / edit / delete**: title, target date-time and note are all editable
-- **Timer (v1.0.0.79)**: bottom-right "＋" → timer, enter a number and pick year / month / day / hour / minute / second, with the future end time previewed live. OK creates a second-precise countdown; Cancel leaves the list untouched
+- **Timer (v1.0.0.79, refined in v1.0.0.80)**: bottom-right "＋" → timer, pick the amount (1–120) and the year / month / day / hour / minute / second from two matching glass dropdowns, with the future end time previewed live. Dropdowns hug their buttons, and the fan-menu buttons have wider spacing. OK creates a second-precise countdown; Cancel leaves the list untouched
 - **12 display modes** (cycle through them with the 「模式」 Mode button on a card; the mode always
   outputs the unit you picked — the format never changes automatically with the remaining time):
 
