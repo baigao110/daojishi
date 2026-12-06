@@ -18,15 +18,18 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.text.InputType
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import android.widget.Button
 import android.widget.CheckBox
+import android.widget.EditText
 import android.widget.ArrayAdapter
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -1085,12 +1088,16 @@ class MainActivity : Activity() {
      * @param anchor 触发它的那颗按钮（面板贴着它下方、同宽展开）
      * @param items 可选项：每项 = 圆点颜色 + 文案
      * @param checked 当前选中第几项（-1 = 一项都没选中）
+     * @param directInputMax >0 时在面板顶部放一个数字输入框，可直接输入 1～该上限（v1.0.0.82）
+     * @param onDirectInput 直接输入合法数字后的回调，收到的是数字本身而不是列表角标
      * @param onPick 挑中第几项（角标）时回调，落库 / 重建列表 / 同步悬浮窗由调用方自己收尾
      */
     private fun showPickPopup(
         anchor: View,
         items: List<Pair<Int, String>>,
         checked: Int,
+        directInputMax: Int = 0,
+        onDirectInput: ((Int) -> Unit)? = null,
         onPick: (Int) -> Unit
     ) {
         dismissPickPopup()
@@ -1130,13 +1137,94 @@ class MainActivity : Activity() {
         val w = minOf(maxOf(wantW, (anchor.width + (8 * d)).toInt()), maxW)
         val maxH = (screenH * 0.5f).toInt().coerceAtLeast((160 * d).toInt())
 
+        // v1.0.0.82：数字下拉框顶部加「直接输入」——上千项不用一路滑，打完数字点「使用」即可。
+        // 只有计时器的数字框传 directInputMax > 0；模式 / 颜色 / 单位等下拉框完全不受影响。
+        val directHeader: View? = if (directInputMax > 0 && onDirectInput != null) {
+            val input = EditText(this).apply {
+                inputType = InputType.TYPE_CLASS_NUMBER
+                imeOptions = EditorInfo.IME_ACTION_DONE
+                hint = "直接输入 1～$directInputMax"
+                setHintTextColor(Color.parseColor("#88B9D6E8"))
+                setTextColor(0xFFEAF6FF.toInt())
+                textSize = 13f
+                isSingleLine = true
+                setBackgroundResource(R.drawable.glass_chip)
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val useBtn = Button(this).apply {
+                text = "使用"
+                textSize = 13f
+                setTextColor(Color.parseColor("#00FFFF"))
+                setBackgroundResource(R.drawable.glass_chip)
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginStart = dp(6) }
+                setOnClickListener {
+                    val n = input.text?.toString()?.trim()?.toIntOrNull()
+                    if (n == null || n < 1 || n > directInputMax) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "请输入 1～$directInputMax 之间的数字",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    } else {
+                        dismissPickPopup()
+                        onDirectInput(n)
+                    }
+                }
+            }
+            input.setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == EditorInfo.IME_ACTION_DONE || actionId == EditorInfo.IME_ACTION_UNSPECIFIED) {
+                    useBtn.performClick()
+                    true
+                } else false
+            }
+            LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(8), dp(8), dp(8), dp(4))
+                addView(input)
+                addView(useBtn)
+            }
+        } else null
+        val headerH = if (directHeader == null) 0 else {
+            directHeader.measure(
+                View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+            )
+            directHeader.measuredHeight
+        }
+        fun withHeader(content: View, fill: Boolean): View {
+            if (directHeader == null) return content
+            return LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundResource(R.drawable.glass_card_strong)
+                elevation = 8f
+                addView(directHeader, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ))
+                addView(content, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    if (fill) 0 else LinearLayout.LayoutParams.WRAP_CONTENT,
+                    if (fill) 1f else 0f
+                ))
+            }
+        }
+
         // v1.0.0.81：项数多（例如「年」1～9999）时改 ListView，行 View 复用，
         // 不会为几千项各建一行；样式、勾选标记、点击回调都与小列表一致。
         if (items.size > 120) {
             val labels = items.mapIndexed { i, kv -> kv.second + if (i == checked) " ✓" else "" }
             val lv = ListView(this).apply {
-                setBackgroundResource(R.drawable.glass_card_strong)
-                elevation = 8f
+                // v1.0.0.82：有输入框时玻璃底由外层容器统一画，列表自己只负责滚动。
+                if (directHeader == null) {
+                    setBackgroundResource(R.drawable.glass_card_strong)
+                    elevation = 8f
+                }
                 divider = ColorDrawable(Color.parseColor("#22EAF6FF"))
                 dividerHeight = 1
                 adapter = object : ArrayAdapter<String>(this@MainActivity, 0, labels) {
@@ -1176,7 +1264,7 @@ class MainActivity : Activity() {
             val loc = IntArray(2)
             anchor.getLocationOnScreen(loc)
             val x = loc[0].coerceIn(margin, maxOf(margin, screenW - w - margin))
-            val popup = PopupWindow(lv, w, maxH, true)
+            val popup = PopupWindow(withHeader(lv, true), w, maxH, true)
             popup.isOutsideTouchable = true
             popup.setOnDismissListener { if (pickPopup === popup) pickPopup = null }
             popup.showAsDropDown(anchor, x - loc[0], (2 * d).toInt())
@@ -1226,9 +1314,12 @@ class MainActivity : Activity() {
         )
         val rawH = panel.measuredHeight
         // v1.0.0.80：项数多时给面板加滚动，最高约半屏，别把整屏都盖住。
+        // v1.0.0.82：顶部多了输入框，列表可用高度要扣掉输入框那一截。
+        val usableH = maxH - headerH
         val content: View
         val panelH: Int
-        if (rawH > maxH) {
+        val needScroll = rawH > usableH
+        if (needScroll) {
             panel.setBackgroundResource(0)
             val sv = ScrollView(this).apply {
                 setBackgroundResource(R.drawable.glass_card_strong)
@@ -1242,7 +1333,7 @@ class MainActivity : Activity() {
             panelH = maxH
         } else {
             content = panel
-            panelH = rawH
+            panelH = rawH + headerH
         }
 
         // v1.0.0.80：改用 showAsDropDown 贴着触发按钮弹，间距只有 2dp。
@@ -1252,7 +1343,7 @@ class MainActivity : Activity() {
         val loc = IntArray(2)
         anchor.getLocationOnScreen(loc)
         val x = loc[0].coerceIn(margin, maxOf(margin, screenW - w - margin))
-        val popup = PopupWindow(content, w, panelH, true)
+        val popup = PopupWindow(withHeader(content, needScroll), w, panelH, true)
         popup.isOutsideTouchable = true
         popup.setOnDismissListener { if (pickPopup === popup) pickPopup = null }
         popup.showAsDropDown(anchor, x - loc[0], (2 * d).toInt())
@@ -1594,8 +1685,9 @@ class MainActivity : Activity() {
      * v1.0.0.79：加号菜单里的「计时器」。
      * v1.0.0.80：数字从手输改成点开玻璃下拉框挑，单位下拉框紧贴按钮。
      * v1.0.0.81：数字范围跟着单位走 —— 年 1～9999 / 月 1～12 / 日 1～31 / 时·分·秒 1～60。
+     * v1.0.0.82：数字下拉框顶部可直接输入数字（同样受当前单位范围约束），不必在长列表里滑。
      *
-     * 弹同款玻璃确认框：下拉框挑数字 + 下拉框挑 年 / 月 / 日 / 时 / 分 / 秒，
+     * 弹同款玻璃确认框：下拉框挑数字或直接输入 + 下拉框挑 年 / 月 / 日 / 时 / 分 / 秒，
      * 下方实时预览「现在 + 这个时长」的精确结束时刻；点「确定」就按这个目标时刻
      * 新建一条普通倒计时（颜色 / 模式 / 动画 / 悬浮窗 / 提示音与其它倒计时完全一致），
      * 点「取消」什么也不做。计时器目标精确到秒，不会被普通倒计时的「对齐整分」改写。
@@ -1669,11 +1761,22 @@ class MainActivity : Activity() {
             setOnClickListener {
                 val options = amountOptionsFor(unitIndex)
                 val items = options.map { 0xFF00FFFF.toInt() to it.toString() }
-                showPickPopup(this, items, (amount - 1).coerceIn(0, options.lastIndex)) { picked ->
-                    amount = options[picked]
-                    applyAmountLabel()
-                    refreshPreview()
-                }
+                showPickPopup(
+                    anchor = this,
+                    items = items,
+                    checked = (amount - 1).coerceIn(0, options.lastIndex),
+                    onPick = { picked ->
+                        amount = options[picked]
+                        applyAmountLabel()
+                        refreshPreview()
+                    },
+                    directInputMax = amountMaxFor(unitIndex),
+                    onDirectInput = { n ->
+                        amount = n
+                        applyAmountLabel()
+                        refreshPreview()
+                    }
+                )
             }
         }
         applyUnitLabel()
