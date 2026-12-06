@@ -23,10 +23,14 @@ so you only need to glance at it to check how much time is left.
 
 ---
 
-## Current Version & Recent Updates (v1.0.0.78)
+## Current Version & Recent Updates (v1.0.0.79)
 
-> Latest version: **v1.0.0.78** (versionCode 217). Download the latest APK from
+> Latest version: **v1.0.0.79** (versionCode 218). Download the latest APK from
 > [Releases](https://github.com/baigao110/daojishi/releases/latest) and install directly.
+
+What changed in v1.0.0.79:
+
+- **Timer in the plus menu**: tap the bottom-right "＋" → "计时器" to open the same glass dialog. Enter a number and pick 年 / 月 / 日 / 时 / 分 / 秒 (year / month / day / hour / minute / second) from the dropdown; the exact future end time is previewed live (5 minutes shows five minutes from now, change it to 7 and it updates immediately). "OK" creates a second-precise countdown starting at that moment; "Cancel" adds nothing and leaves the list untouched. Colors, display modes, animations, remarks, sounds, floating windows and lock-screen notifications all behave exactly like any other countdown.
 
 What changed in v1.0.0.78:
 
@@ -122,6 +126,7 @@ Full update history: [Releases](https://github.com/baigao110/daojishi/releases).
 ### Countdown management
 
 - **Free add / edit / delete**: title, target date-time and note are all editable
+- **Timer (v1.0.0.79)**: bottom-right "＋" → timer, enter a number and pick year / month / day / hour / minute / second, with the future end time previewed live. OK creates a second-precise countdown; Cancel leaves the list untouched
 - **12 display modes** (cycle through them with the 「模式」 Mode button on a card; the mode always
   outputs the unit you picked — the format never changes automatically with the remaining time):
 
@@ -341,7 +346,7 @@ for it, so it is not downgraded.
   ticks every countdown at once, the other clears them all and leaves multi-select.
 | "Select all" in the bar | Tick every countdown at once; "Deselect all" clears |
 
-| 「＋」 bottom-right | Fans out: Add countdown / About / Restore built-ins (only shown when something is missing) |
+| 「＋」 bottom-right | Fans out: Add countdown / Timer / About / Restore built-ins (only shown when something is missing) |
 | About page | Check for update / **说明** Help / Changelog / Enable notifications / Test notification / Allow background activity / **更新提示方式** Update prompt mode / **通知体检** Notification checkup |
 | About · Medicine reminder | Toggle (on / off) · Reminder time (daily) · Next reminder (once) · Medicine calendar · Test reminder · Background self-check |
 
