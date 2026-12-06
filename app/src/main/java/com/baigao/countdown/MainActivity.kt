@@ -27,8 +27,10 @@ import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import android.widget.Button
 import android.widget.CheckBox
+import android.widget.ArrayAdapter
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ListView
 import android.widget.PopupWindow
 import android.widget.ScrollView
 import android.widget.TextView
@@ -1101,9 +1103,17 @@ class MainActivity : Activity() {
         val dotW = (14 * d).toInt()
         val gap = (8 * d).toInt()
 
-        // 先量一遍最长的名字：面板宽度就按它算，别再窄到把字裁掉
+        // 先量一遍最长的名字：面板宽度就按它算，别再窄到把字裁掉。
+        // v1.0.0.81：数字可挑到 9999，项数上千时只抽样几项量宽，别造几千个 TextView 卡界面。
         var textW = 0
-        items.forEachIndexed { i, kv ->
+        val probeIdx = if (items.size <= 64) {
+            items.indices
+        } else {
+            (0 until 12) + checked.coerceIn(0, items.size - 1) + (items.size - 12 until items.size)
+        }
+        for (i in probeIdx) {
+            if (i < 0 || i >= items.size) continue
+            val kv = items[i]
             val probe = TextView(this).apply {
                 text = kv.second + if (i == checked) " ✓" else ""
                 textSize = 13f
@@ -1118,6 +1128,61 @@ class MainActivity : Activity() {
         val wantW = (textW + dotW + gap + rowPadH * 2 + (10 * d)).toInt()
         val maxW = (screenW - margin * 2).coerceAtLeast((96 * d).toInt())
         val w = minOf(maxOf(wantW, (anchor.width + (8 * d)).toInt()), maxW)
+        val maxH = (screenH * 0.5f).toInt().coerceAtLeast((160 * d).toInt())
+
+        // v1.0.0.81：项数多（例如「年」1～9999）时改 ListView，行 View 复用，
+        // 不会为几千项各建一行；样式、勾选标记、点击回调都与小列表一致。
+        if (items.size > 120) {
+            val labels = items.mapIndexed { i, kv -> kv.second + if (i == checked) " ✓" else "" }
+            val lv = ListView(this).apply {
+                setBackgroundResource(R.drawable.glass_card_strong)
+                elevation = 8f
+                divider = ColorDrawable(Color.parseColor("#22EAF6FF"))
+                dividerHeight = 1
+                adapter = object : ArrayAdapter<String>(this@MainActivity, 0, labels) {
+                    override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                        val row = convertView ?: LinearLayout(context).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            setPadding(rowPadH, rowPadV, rowPadH, rowPadV)
+                            addView(View(context).apply {
+                                layoutParams = LinearLayout.LayoutParams(dotW, dotW)
+                            })
+                            addView(TextView(context).apply {
+                                textSize = 13f
+                                setTextColor(0xFFEAF6FF.toInt())
+                                setSingleLine(true)
+                                layoutParams = LinearLayout.LayoutParams(
+                                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                                    LinearLayout.LayoutParams.WRAP_CONTENT
+                                )
+                            })
+                            tag = arrayOf(getChildAt(0), getChildAt(1))
+                        }
+                        @Suppress("UNCHECKED_CAST")
+                        val holder = row.tag as Array<View>
+                        holder[0].setBackgroundColor(items[position].first)
+                        (holder[1] as TextView).text = labels[position]
+                        return row
+                    }
+                }
+                setOnItemClickListener { _, _, position, _ ->
+                    dismissPickPopup()
+                    onPick(position)
+                }
+            }
+            // 打开时滚到当前选中值附近，例如默认 5 分钟就直接看到 5
+            lv.post { lv.setSelectionFromTop((checked - 2).coerceAtLeast(0), 0) }
+            val loc = IntArray(2)
+            anchor.getLocationOnScreen(loc)
+            val x = loc[0].coerceIn(margin, maxOf(margin, screenW - w - margin))
+            val popup = PopupWindow(lv, w, maxH, true)
+            popup.isOutsideTouchable = true
+            popup.setOnDismissListener { if (pickPopup === popup) pickPopup = null }
+            popup.showAsDropDown(anchor, x - loc[0], (2 * d).toInt())
+            pickPopup = popup
+            return
+        }
 
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1161,7 +1226,6 @@ class MainActivity : Activity() {
         )
         val rawH = panel.measuredHeight
         // v1.0.0.80：项数多时给面板加滚动，最高约半屏，别把整屏都盖住。
-        val maxH = (screenH * 0.5f).toInt().coerceAtLeast((160 * d).toInt())
         val content: View
         val panelH: Int
         if (rawH > maxH) {
@@ -1528,7 +1592,8 @@ class MainActivity : Activity() {
 
     /**
      * v1.0.0.79：加号菜单里的「计时器」。
-     * v1.0.0.80：数字从手输改成点开玻璃下拉框挑（1～120），单位下拉框紧贴按钮。
+     * v1.0.0.80：数字从手输改成点开玻璃下拉框挑，单位下拉框紧贴按钮。
+     * v1.0.0.81：数字范围跟着单位走 —— 年 1～9999 / 月 1～12 / 日 1～31 / 时·分·秒 1～60。
      *
      * 弹同款玻璃确认框：下拉框挑数字 + 下拉框挑 年 / 月 / 日 / 时 / 分 / 秒，
      * 下方实时预览「现在 + 这个时长」的精确结束时刻；点「确定」就按这个目标时刻
@@ -1537,7 +1602,16 @@ class MainActivity : Activity() {
      */
     private fun showTimerDialog() {
         val units = arrayOf("年", "月", "日", "时", "分", "秒")
-        val amountOptions = (1..120).toList()
+        // v1.0.0.81：每个单位能挑的数字上限
+        fun amountMaxFor(unit: Int): Int = when (unit) {
+            0 -> 9999 // 年
+            1 -> 12   // 月
+            2 -> 31   // 日
+            else -> 60 // 时 / 分 / 秒
+        }
+
+        // v1.0.0.81：每个单位能挑的数字范围（1～上限）
+        fun amountOptionsFor(unit: Int): List<Int> = (1..amountMaxFor(unit)).toList()
         val calendarFields = intArrayOf(
             Calendar.YEAR, Calendar.MONTH, Calendar.DAY_OF_MONTH,
             Calendar.HOUR_OF_DAY, Calendar.MINUTE, Calendar.SECOND
@@ -1593,9 +1667,10 @@ class MainActivity : Activity() {
             setBackgroundResource(R.drawable.glass_chip)
             setPadding(dp(12), dp(10), dp(12), dp(10))
             setOnClickListener {
-                val items = amountOptions.map { 0xFF00FFFF.toInt() to it.toString() }
-                showPickPopup(this, items, amount - 1) { picked ->
-                    amount = amountOptions[picked]
+                val options = amountOptionsFor(unitIndex)
+                val items = options.map { 0xFF00FFFF.toInt() to it.toString() }
+                showPickPopup(this, items, (amount - 1).coerceIn(0, options.lastIndex)) { picked ->
+                    amount = options[picked]
                     applyAmountLabel()
                     refreshPreview()
                 }
@@ -1613,6 +1688,10 @@ class MainActivity : Activity() {
                 val items = units.mapIndexed { i, u -> 0xFF00FFFF.toInt() to u }
                 showPickPopup(this, items, unitIndex) { picked ->
                     unitIndex = picked
+                    // 换单位后把数字收敛到新范围（例如 5 分钟切到「月」仍然是 5 月）；
+                    // 原来的数字超出新范围时取新范围最大值，避免出现「99 月」这种挑不到的值。
+                    amount = amount.coerceIn(1, amountMaxFor(unitIndex))
+                    applyAmountLabel()
                     applyUnitLabel()
                     refreshPreview()
                 }
