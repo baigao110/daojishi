@@ -1423,11 +1423,60 @@ class MainActivity : Activity() {
             Toast.makeText(this, "这个计时器已经到点了", Toast.LENGTH_SHORT).show()
             return
         }
-        val intent = Intent(this, VideoTimerActivity::class.java).apply {
-            putExtra(VideoTimerActivity.EXTRA_END_AT, c.targetTime)
-            putExtra(VideoTimerActivity.EXTRA_TITLE, c.title)
+        fun launch(resume: Boolean) {
+            if (!resume) {
+                // 记下刚看过的那段，播放页挑新视频时优先避开它
+                VideoTimerActivity.savedState(this, c.id)?.optString("url")?.let {
+                    VideoTimerActivity.markLast(this, c.id, it)
+                }
+                VideoTimerActivity.clearSaved(this, c.id)
+            }
+            val intent = Intent(this, VideoTimerActivity::class.java).apply {
+                putExtra(VideoTimerActivity.EXTRA_END_AT, c.targetTime)
+                putExtra(VideoTimerActivity.EXTRA_TITLE, c.title)
+                putExtra(VideoTimerActivity.EXTRA_ID, c.id)
+                putExtra(VideoTimerActivity.EXTRA_RESUME, resume)
+            }
+            startActivity(intent)
         }
-        startActivity(intent)
+        // v1.0.0.86：上次中途退出 / 关闭过就先问一句，别一声不响从头重播
+        val saved = VideoTimerActivity.savedState(this, c.id)
+        if (saved != null && saved.optLong("endAt", 0L) == c.targetTime && saved.optLong("pos", 0L) > 0L) {
+            showResumeVideoDialog(::launch)
+        } else {
+            launch(false)
+        }
+    }
+
+    /** 与「确定 / 取消」同款玻璃提示框：继续上次进度 or 重新播放新视频。 */
+    private fun showResumeVideoDialog(launch: (Boolean) -> Unit) {
+        var dialog: AlertDialog? = null
+        val card = UpdateManager.buildStyledCard(
+            activity = this,
+            title = "继续播放视频？",
+            positiveText = "继续播放",
+            negativeText = "播放新视频",
+            onPositive = { dialog?.dismiss(); launch(true) },
+            onNegative = { dialog?.dismiss(); launch(false) },
+            content = { host ->
+                host.addView(TextView(this).apply {
+                    text = "这个计时器的视频上次没播完。\n\n" +
+                            "· 继续播放：从上次退出 / 关闭的位置接着看\n" +
+                            "· 播放新视频：重新随机挑一段，从头播放"
+                    setTextColor(Color.parseColor("#FFE4EEFF"))
+                    textSize = 14f
+                    setLineSpacing(0f, 1.45f)
+                    setPadding(dp(4), dp(6), dp(4), dp(6))
+                })
+            }
+        )
+        dialog = AlertDialog.Builder(this).setView(card.root).setCancelable(false).create()
+        dialog?.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        dialog?.show()
+        dialog?.window?.setLayout(
+            (resources.displayMetrics.widthPixels * 0.92).toInt(),
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
     }
 
     /** 列表上点「显示模式」：弹出下拉框，在该条目可用的模式里直接挑一个（v156 起不再循环点）。 */
