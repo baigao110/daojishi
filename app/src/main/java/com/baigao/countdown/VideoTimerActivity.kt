@@ -42,7 +42,7 @@ object TimerVideoClips {
  * 无缓冲的关键：整段视频**下载完成后**才交给 VideoView，播的是本地文件；
  * 后台线程边播边预下载接下来两段，切换时直接取本地文件，不会卡在网络上。
  * 左上角 250ms 刷新一次「已播 / 计时器总时长」，1 分钟显示 00:00/01:00、
- * 30 秒显示 00:00/00:30，9999 年则用「天」为单位显示。
+ * 30 秒显示 00:00/00:30，超 24 小时按真实小时数显示（9999 年约 87600000:00:00）。
  */
 class VideoTimerActivity : Activity() {
 
@@ -238,15 +238,13 @@ class VideoTimerActivity : Activity() {
         }
     }
 
-    /** 9999 年这类超长计时器用「天」显示，否则正常 HH:MM:SS / MM:SS。 */
+    /** 超 24 小时不折算成天，直接显示真实总小时数（9999 年就显示约 87600000:00:00）。 */
     private fun clock(ms: Long): String {
         val sec = ms / 1000L
-        val day = sec / 86400L
-        val h = (sec % 86400L) / 3600L
+        val h = sec / 3600L
         val m = (sec % 3600L) / 60L
         val s = sec % 60L
-        return if (day > 0) "${day}天${String.format("%02d:%02d:%02d", h, m, s)}"
-               else if (h > 0) String.format("%d:%02d:%02d", h, m, s)
+        return if (h > 0) String.format("%d:%02d:%02d", h, m, s)
                else String.format("%02d:%02d", m, s)
     }
 
