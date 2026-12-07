@@ -176,6 +176,8 @@ object UpdateManager {
     private const val EXTRA_UPD_HTML = "upd_html"
     private const val EXTRA_UPD_DATE = "upd_date"
     private const val EXTRA_UPD_SIZE = "upd_apk_size"
+    /** 更新提示页「安装包总大小」那一行，探测到大小后按这个标记回填。 */
+    private const val TAG_SIZE_ROW = "apk_total_size"
 
     /** 已下载、等待用户授予安装权限的 APK。 */
     private var pendingApk: File? = null
@@ -624,8 +626,9 @@ object UpdateManager {
     }
 
     private fun formatSize(value: Double, unit: Int): String {
+        // v1.0.0.95：固定用 US 语言环境，避免某些系统语言把小数点写成逗号（6,36 MB）
         val num = if (unit == 0) value.toLong().toString()
-        else "%.2f".format(value).trimEnd('0').trimEnd('.')
+        else String.format(Locale.US, "%.2f", value).trimEnd('0').trimEnd('.')
         return "$num ${SIZE_UNITS[unit]}"
     }
 
@@ -637,8 +640,9 @@ object UpdateManager {
     private fun sizeInUnit(bytes: Long, unit: Int): String =
         formatSize(bytes / Math.pow(1000.0, unit.toDouble()), unit)
 
-    /** v1.0.0.93：更新信息没带大小时，用 HEAD 请求向服务器要一次 Content-Length。 */
-    private fun probeApkSize(url: String): Long {
+    /** v1.0.0.93：更新信息没带大小时，用 HEAD 请求向服务器要一次 Content-Length。
+     *  v1.0.0.95：开放给更新提示页，页面打开时就能把「大小未知」换成真实总大小。 */
+    fun probeApkSize(url: String): Long {
         if (url.isBlank()) return 0L
         var conn: HttpURLConnection? = null
         return try {
@@ -661,9 +665,24 @@ object UpdateManager {
         refreshCurrentVersion(ctx)
         host.addView(kvRow(ctx, "发布日期", info.date.ifEmpty { "未知" }))
         host.addView(kvRow(ctx, "当前版本", "v${currentVersionName(ctx)}"))
-        host.addView(kvRow(ctx, "安装包大小", sizeLabel(info.apkSize)))
+        // v1.0.0.95：与下载框同一个叫法，拿到大小后按 1000 进位显示（1000KB → 1MB）
+        kvRow(ctx, "安装包总大小", sizeLabel(info.apkSize)).apply {
+            tag = TAG_SIZE_ROW
+            host.addView(this)
+        }
         host.addView(sectionTitle(ctx, "更新日志"))
         host.addView(bodyText(ctx, if (info.note.isBlank()) "暂时没有更新说明哦" else info.note))
+    }
+
+    /** v1.0.0.95：HEAD 探测拿到大小后，只改「安装包总大小」这一行的值，不动其它内容。 */
+    fun refreshSizeRow(host: LinearLayout, bytes: Long) {
+        if (bytes <= 0) return
+        for (i in 0 until host.childCount) {
+            val row = host.getChildAt(i)
+            if (row.tag == TAG_SIZE_ROW && row is LinearLayout && row.childCount > 1) {
+                (row.getChildAt(1) as? TextView)?.text = sizeLabel(bytes)
+            }
+        }
     }
 
     /** 下载 APK 并在下载完成后拉起安装界面，下载期间显示进度对话框。 */
@@ -858,6 +877,7 @@ object UpdateManager {
      * 只有一条的那天直接铺开显示、不显示箭头。
      */
         private val CHANGELOG = listOf(
+        ChangelogItem("v1.0.0.95", "2026-12-07-v232", "安装包大小显示更稳 📦 —— ① 下载框里「安装包总大小」单独一行常驻，打开下载就显示；更新提示页同样显示「安装包总大小」，与按钮上的大小口径一致。② 两处都按 1000 进位：超过 1000KB 显示 MB、超过 1000MB 显示 GB，下载进度「已下载 / 总大小（百分比）」两边同单位。③ 老版本接口没带大小时，更新提示页一打开就后台向服务器问一次，问到就自动回填总大小和「马上更新」按钮，不再停在那儿显示「大小未知」；小数点格式固定，不受系统语言影响。④ 覆盖安装即可 💙"),
         ChangelogItem("v1.0.0.93", "2026-12-07-v231", "安装包大小一眼看清 📦 —— ① 下载框里「安装包总大小」单独一行常驻，打开下载就显示，不藏在更新说明里；更新按钮上也直接标出总大小。② 大小统一按 1000 进位：够 1000 就换更大的单位——超过 1000KB 显示 MB、超过 1000MB 显示 GB，更新提示页与下载进度框同步生效，不再固定按 1024 只写 MB。③ 下载进度「已下载 / 总大小（百分比）」两边用同一单位，读起来更直观；大小拿不到时自动向服务器问一次。④ 覆盖安装即可 💙"),
         ChangelogItem("v1.0.0.92", "2026-12-07-v230", "退出不闪退，素材必完整，下载看得见大小 ⬇️ —— ① 修掉退出视频页闪退：退出时先摘掉 VideoView 的 prepared / 错误 / 播放完成回调、停掉刷新和取段线程，再停播放器，所有回调统一兜异常，不再让系统解码器崩在已释放的播放器上。② 修掉更新素材闪退：去掉 v1.0.0.91 新加的 MediaMetadataRetriever（部分机型 native 解码会崩），改成纯字节长度判定——每段至少 4MB 且与服务器长度一致才认完整版，内置 40 秒片段进不来；每段失败自动重试一次。③ 更新仍走原子换名 + 失败自愈，遇到弱网整轮回滚、字幕映射一起还原，绝不留半截视频。④ 播放页中文字幕从 200dp 再上移到 260dp。⑤ 更新提示页和下载进度框都显示 APK 总大小，下载中显示「已下载 / 总大小（百分比）」。⑥ 覆盖安装即可 💙"),
         ChangelogItem("v1.0.0.91", "2026-12-07-v229", "更新不再闪退，换上的都是完整版，字幕再上移 ⬆️ —— ① 联网更新全面加固：只持有应用上下文、后台任务兜住所有异常、进度回调切主线程并节流，更新中途切页面 / 退出都不会再把 App 带崩。② 完整版双校验：每段下载后既要比对服务器文件长度，还要用系统解码器读出真实时长，必须满 2 分钟以上才认，40 秒片段和半截文件都进不来。③ 落盘改成同目录原子换名：旧素材先退到备份，新素材就位后才删备份；中途被杀 / 断电也不会留下半截正式文件，下次打开自动把备份换回来，失败整轮回滚、字幕映射一起还原。④ 播放页中文字幕从底部 140dp 再上移到 200dp，离控制条更远、不压画面下沿，逐字高亮与口型对齐照旧。⑤ 覆盖安装即可 💙"),
