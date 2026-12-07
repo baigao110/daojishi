@@ -23,17 +23,23 @@ so you only need to glance at it to check how much time is left.
 
 ---
 
-## Current Version & Recent Updates (v1.0.0.96)
+## Current Version & Recent Updates (v1.0.0.97)
 
-> Latest version: **v1.0.0.96** (versionCode 233). Download the latest APK from
+> Latest version: **v1.0.0.97** (versionCode 234). Download the latest APK from
 > [Releases](https://github.com/baigao110/daojishi/releases/latest) and install directly.
+
+What changed in v1.0.0.97:
+
+- **Media updates are no longer partial clips**: the old-file backup is deleted right after a successful update, so reopening the video page no longer swaps a freshly downloaded full routine back to the built-in 40-second clip. Self-repair now decides by file size and only rolls back when the real file is genuinely missing/incomplete, keeping the backup if rollback fails.
+- **Stricter full-version check**: a download counts as complete only if the server reports an exact length and the downloaded bytes match it; if the length is unavailable the round is aborted rather than accepting a half file as a full routine.
+- **No more crash on leaving the video page**: teardown clears the player reference and all callbacks first, resume position is read from the tick cache, and the seek/pause/speed buttons never touch the player after destruction.
 
 What changed in v1.0.0.96:
 
-- **Cleaner update prompt**: the "new version found" card drops the orange "Release notes" heading and the long text beneath it, leaving just Release date / Current version / Total APK size. Those three rows now use bright cyan labels with bold white values for better contrast on the dark glass card.
-- **Download box shows only progress**: the separate "Total APK size" line is gone; only "Downloaded X / total Y (percent)" remains. Sizes still use 1000-based units (1000KB → 1MB, 1000MB → 1GB), with a server lookup when the size is unknown.
+- **Cleaner update prompt**: the "new version found" card drops the orange "Release notes" heading and text, leaving just Release date / Current version / Total APK size with bright cyan labels and bold white values.
+- **Download box shows only progress**: the separate "Total APK size" line is gone; only "Downloaded X / total Y (percent)" remains, using 1000-based units.
 
-What changed in v1.0.0.95:
+Earlier (v1.0.0.95):
 
 - **Total APK size shown in both places**: the download box keeps a dedicated "Total APK size" line visible from the moment it opens; the update prompt page shows the same "Total APK size" row, and the action buttons carry the size too.
 - **One 1000-based formatter everywhere**: over 1000KB shows MB, over 1000MB shows GB — the update prompt, download box, buttons and live progress all use the same units ("downloaded X / total Y (percent)" uses one unit on both sides). Decimal formatting is locale-stable.
