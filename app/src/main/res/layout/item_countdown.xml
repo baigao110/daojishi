@@ -23,19 +23,6 @@
         android:paddingStart="14dp"
         android:paddingEnd="10dp">
 
-        <!-- v1.0.0.83：只有「计时器」生成的倒计时才亮这一颗，左滑露出后点开随机相声 / 小品 -->
-        <Button
-            android:id="@+id/itemVideo"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="视频"
-            android:textSize="12sp"
-            android:minWidth="0dp"
-            android:minHeight="0dp"
-            android:background="@drawable/glass_chip"
-            android:padding="6dp"
-            android:visibility="gone" />
-
         <Button
             android:id="@+id/itemEdit"
             android:layout_width="wrap_content"
@@ -45,8 +32,7 @@
             android:minWidth="0dp"
             android:minHeight="0dp"
             android:background="@drawable/glass_chip"
-            android:padding="6dp"
-            android:layout_marginStart="6dp" />
+            android:padding="6dp" />
 
         <Button
             android:id="@+id/itemDelete"
@@ -192,6 +178,22 @@
                 android:background="@drawable/glass_chip"
                 android:padding="6dp"
                 android:layout_marginStart="6dp" />
+
+            <!-- v1.0.0.85：计时器的视频入口，跟动画 / 颜色并排，同款玻璃 chip 按钮（仅计时器可见） -->
+            <Button
+                android:id="@+id/itemVideo"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="视频"
+                android:textSize="12sp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:background="@drawable/glass_chip"
+                android:padding="6dp"
+                android:layout_marginStart="6dp"
+                android:visibility="gone" />
 
             <!-- v156：倒计时文字的主题色 —— 点开下拉框直接挑，不用再进编辑页 -->
             <Button
