@@ -23,14 +23,18 @@ so you only need to glance at it to check how much time is left.
 
 ---
 
-## Current Version & Recent Updates (v1.0.0.85)
+## Current Version & Recent Updates (v1.0.0.86)
 
-> Latest version: **v1.0.0.85** (versionCode 223). Download the latest APK from
+> Latest version: **v1.0.0.86** (versionCode 224). Download the latest APK from
 > [Releases](https://github.com/baigao110/daojishi/releases/latest) and install directly.
+
+What changed in v1.0.0.86:
+
+- **Video progress shown as years / months / days, with resume**: for timers longer than 24 hours, the top-left "elapsed / total" overlay no longer shows a huge hour count — it splits the duration into years, months, days, hours, minutes and seconds (a 9999-year timer reads about 9998y 9m 16d 13h 30m 0s). Timers under 24 hours keep the usual MM:SS / HH:MM:SS. If you exit or close a video early, tapping the Video button again shows a matching glass dialog offering "Continue" (resume from the saved position) or "Play a new video" (pick a fresh random clip); the saved position is cleared automatically when the timer ends.
 
 What changed in v1.0.0.85:
 
-- **Video button moved into the button row**: the timer's "Video" button is no longer in the swipe-revealed actions — it now sits on the card itself next to the Animation and Color buttons, with the same glass-chip style. Playback is unchanged: random online crosstalk / sketch clips run for the timer's remaining time, chaining more clips as needed and prefetching to private cache so switching never waits on the network. The top-left "elapsed / total" overlay now shows the real elapsed time even beyond 24 hours (9999 years reads about 87600000:00:00) instead of converting to days.
+- **Video button moved into the button row**: the timer's "Video" button is no longer in the swipe-revealed actions — it now sits on the card itself next to the Animation and Color buttons, with the same glass-chip style. Playback is unchanged: random online crosstalk / sketch clips run for the timer's remaining time, chaining more clips as needed and prefetching to private cache so switching never waits on the network.
 
 What changed in v1.0.0.83:
 
@@ -146,7 +150,7 @@ Full update history: [Releases](https://github.com/baigao110/daojishi/releases).
 ### Countdown management
 
 - **Free add / edit / delete**: title, target date-time and note are all editable
-- **Timer (v1.0.0.79, refined in v1.0.0.85)**: bottom-right "＋" → timer, pick the amount and the year / month / day / hour / minute / second from two matching glass dropdowns, with the future end time previewed live. The number range depends on the unit: year 1–9999 / month 1–12 / day 1–31 / hour·minute·second 1–60, and the amount dropdown also lets you type a number and tap "Use". Timer cards have a "Video" button next to Animation and Color that plays random crosstalk / sketches for the remaining duration, chaining clips as needed. Dropdowns hug their buttons, and the fan-menu buttons have wider spacing. OK creates a second-precise countdown; Cancel leaves the list untouched
+- **Timer (v1.0.0.79, refined in v1.0.0.86)**: bottom-right "＋" → timer, pick the amount and the year / month / day / hour / minute / second from two matching glass dropdowns, with the future end time previewed live. The number range depends on the unit: year 1–9999 / month 1–12 / day 1–31 / hour·minute·second 1–60, and the amount dropdown also lets you type a number and tap "Use". Timer cards have a "Video" button next to Animation and Color that plays random crosstalk / sketches for the remaining duration, chaining clips as needed; the top-left progress splits into years / months / days beyond 24 hours. Dropdowns hug their buttons, and the fan-menu buttons have wider spacing. OK creates a second-precise countdown; Cancel leaves the list untouched
 - **12 display modes** (cycle through them with the 「模式」 Mode button on a card; the mode always
   outputs the unit you picked — the format never changes automatically with the remaining time):
 
