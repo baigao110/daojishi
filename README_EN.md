@@ -23,16 +23,15 @@ so you only need to glance at it to check how much time is left.
 
 ---
 
-## Current Version & Recent Updates (v1.0.0.92)
+## Current Version & Recent Updates (v1.0.0.93)
 
-> Latest version: **v1.0.0.92** (versionCode 230). Download the latest APK from
+> Latest version: **v1.0.0.93** (versionCode 231). Download the latest APK from
 > [Releases](https://github.com/baigao110/daojishi/releases/latest) and install directly.
 
-What changed in v1.0.0.92:
+What changed in v1.0.0.93:
 
-- **Leaving the video no longer crashes**: on exit the app first detaches every VideoView callback (prepared / error / completion), stops the refresh and clip-prep threads, and only then stops playback; every async callback is guarded so the system decoder can never crash on a released player.
-- **Clip refresh no longer crashes and always installs full clips**: the MediaMetadataRetriever added in the previous build (which could crash the native decoder on some phones) is gone. Completeness is now decided by byte length alone — each clip must be at least 4MB and match the server's size, so the bundled 40-second samplers are rejected. Each failed segment retries once; atomic rename plus self-healing rollback still keep partial files and subtitle mismatches out.
-- **Subtitle raised again, download size shown**: the Chinese subtitle moved from 200dp to 260dp above the bottom. The update prompt and download progress now show the total APK size, with live "downloaded / total (percent)" text while downloading.
+- **Total APK size always visible in the download box**: a dedicated "total APK size" line is shown as soon as downloading starts instead of being buried in the release notes; the "Download & install" / "Update now" buttons also show the size. If the update info lacks a size, the app asks the server for it.
+- **Sizes use 1000-based units**: once a value reaches 1000 it promotes to the next unit — over 1000KB shows MB, over 1000MB shows GB. The update prompt, buttons and download box all use the same formatter instead of always printing MB with a 1024 divisor. Live progress "downloaded X / total Y (percent)" uses one shared unit on both sides.
 
 What changed in v1.0.0.87:
 
