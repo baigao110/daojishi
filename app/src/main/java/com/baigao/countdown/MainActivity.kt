@@ -2485,6 +2485,24 @@ class MainActivity : Activity() {
             // v1.0.0.85：只有计时器（timerDurationMillis>0）才给「视频」按钮，
             // 它和动画 / 颜色并排，风格与其他玻璃 chip 按钮一致；普通 / 内置倒计时不显示。
             val isTimer = c.timerDurationMillis > 0L
+            if (isTimer) {
+                // v1.0.0.90：计时器比普通倒计时多两颗按钮，chip 改紧凑排布，
+                // 整排仍落在卡片宽度内（高度也用 minHeight 对齐），卡片尺寸与普通倒计时一致。
+                val cd = resources.displayMetrics.density
+                val pad = (4 * cd).toInt()
+                for (chip in listOf(
+                    showBtn, modeBtn, animBtn, videoBtn, netBtn, colorBtn, soundLabelBtn
+                )) {
+                    chip.textSize = 11f
+                    chip.setPadding(pad, pad, pad, pad)
+                    chip.minHeight = (28 * cd).toInt()
+                    val lp = chip.layoutParams as? LinearLayout.LayoutParams
+                    if (lp != null) {
+                        lp.marginStart = (3 * cd).toInt()
+                        chip.layoutParams = lp
+                    }
+                }
+            }
             videoBtn.visibility = if (isTimer) View.VISIBLE else View.GONE
             netBtn.visibility = if (isTimer) View.VISIBLE else View.GONE
             // v1.0.0.88：卡片重建时收起上一轮的更新进度，别把旧进度带到别的计时器上
