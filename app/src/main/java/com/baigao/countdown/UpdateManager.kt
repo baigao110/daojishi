@@ -301,7 +301,7 @@ object UpdateManager {
                     if (a.optString("name", "").endsWith(".apk", ignoreCase = true)) {
                         apkUrl = a.optString("browser_download_url", "")
                         apkSize = a.optLong("size", 0L)
-                        if (apkSize > 0) sizeText = "（${apkSize / 1024} KB）"
+                        if (apkSize > 0) sizeText = "（${sizeLabel(apkSize)}）"
                         break
                     }
                 }
@@ -608,16 +608,60 @@ object UpdateManager {
         )
     }
 
-    /** 字节数转人类可读的 MB 文案；0 或负数表示未知。 */
-    private fun sizeMb(bytes: Long): String =
-        if (bytes > 0) "%.2f MB".format(bytes / 1024.0 / 1024.0) else "未知"
+    /** v1.0.0.93：大小按 1000 进位——够 1000 就换大一级单位（B → KB → MB → GB → TB）。 */
+    private val SIZE_UNITS = arrayOf("B", "KB", "MB", "GB", "TB")
+
+    /** 拆成「数值 + 单位下标」；unit 供「已下载 / 总大小」用同一单位显示。 */
+    private fun sizeParts(bytes: Long): Pair<Double, Int> {
+        if (bytes <= 0) return 0.0 to 0
+        var v = bytes.toDouble()
+        var u = 0
+        while (v >= 1000.0 && u < SIZE_UNITS.lastIndex) {
+            v /= 1000.0
+            u++
+        }
+        return v to u
+    }
+
+    private fun formatSize(value: Double, unit: Int): String {
+        val num = if (unit == 0) value.toLong().toString()
+        else "%.2f".format(value).trimEnd('0').trimEnd('.')
+        return "$num ${SIZE_UNITS[unit]}"
+    }
+
+    /** 按钮 / 下载框 / 更新提示页共用的大小文案；0 或负数表示未知。 */
+    fun sizeLabel(bytes: Long): String =
+        if (bytes <= 0) "大小未知" else sizeParts(bytes).let { formatSize(it.first, it.second) }
+
+    /** 以 total 的单位显示 done，保证进度行两边单位一致。 */
+    private fun sizeInUnit(bytes: Long, unit: Int): String =
+        formatSize(bytes / Math.pow(1000.0, unit.toDouble()), unit)
+
+    /** v1.0.0.93：更新信息没带大小时，用 HEAD 请求向服务器要一次 Content-Length。 */
+    private fun probeApkSize(url: String): Long {
+        if (url.isBlank()) return 0L
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = URL(url).openConnection() as HttpURLConnection
+            conn.connectTimeout = 10000
+            conn.readTimeout = 10000
+            conn.requestMethod = "HEAD"
+            conn.instanceFollowRedirects = true
+            conn.setRequestProperty("User-Agent", "$OWNER-$REPO")
+            if (conn.responseCode in 200..299) conn.contentLength.toLong() else 0L
+        } catch (_: Throwable) {
+            0L
+        } finally {
+            try { conn?.disconnect() } catch (_: Throwable) {}
+        }
+    }
 
     /** 更新提示的内容：发布日期 / 当前版本 / 安装包大小 / 更新日志（对话框与更新页共用）。 */
     fun fillUpdateContent(ctx: Context, host: LinearLayout, info: UpdateInfo) {
         refreshCurrentVersion(ctx)
         host.addView(kvRow(ctx, "发布日期", info.date.ifEmpty { "未知" }))
         host.addView(kvRow(ctx, "当前版本", "v${currentVersionName(ctx)}"))
-        host.addView(kvRow(ctx, "安装包大小", sizeMb(info.apkSize)))
+        host.addView(kvRow(ctx, "安装包大小", sizeLabel(info.apkSize)))
         host.addView(sectionTitle(ctx, "更新日志"))
         host.addView(bodyText(ctx, if (info.note.isBlank()) "暂时没有更新说明哦" else info.note))
     }
@@ -636,10 +680,15 @@ object UpdateManager {
         info: UpdateInfo,
         onProgress: ((String) -> Unit)? = null,
         canceled: AtomicBoolean = AtomicBoolean(false),
+        /** v1.0.0.93：下载框里常驻的「安装包总大小」行；页面模式由 UpdateActivity 传入。 */
+        sizeTv: TextView? = null,
         onDone: (() -> Unit)? = null
     ) {
         var progressTv: TextView? = null
         var dialog: AlertDialog? = null
+        var localSizeTv = sizeTv
+        // v1.0.0.93：总大小一出现下载框就显示，不等服务器响应，也不藏在更新日志页里。
+        val initialSizeText = "安装包总大小：${sizeLabel(info.apkSize)}"
         if (onProgress == null) {
             dialog = showStyledDialog(
                 activity = activity,
@@ -649,10 +698,15 @@ object UpdateManager {
                 cancelable = false,
                 onPositive = { canceled.set(true) }
             ) { host ->
+                val stv = bodyText(activity, initialSizeText)
+                localSizeTv = stv
+                host.addView(stv)
                 val tv = bodyText(activity, "准备中…")
                 progressTv = tv
                 host.addView(tv)
             }
+        } else {
+            localSizeTv?.text = initialSizeText
         }
 
         Thread {
@@ -662,6 +716,19 @@ object UpdateManager {
                 val file = File(dir, "app.apk")
                 if (file.exists()) file.delete()
 
+                // v1.0.0.93：更新信息没带大小（老版本 update.json / GitHub 没给 size）时，
+                // 先 HEAD 问一下服务器，保证下载框里那行总大小不是「未知」。
+                var knownSize = info.apkSize
+                if (knownSize <= 0) {
+                    knownSize = probeApkSize(info.apkUrl)
+                    if (knownSize > 0) {
+                        val t = "安装包总大小：${sizeLabel(knownSize)}"
+                        handler.post {
+                            localSizeTv?.text = t
+                        }
+                    }
+                }
+
                 val conn = URL(info.apkUrl).openConnection() as HttpURLConnection
                 conn.connectTimeout = 15000
                 conn.readTimeout = 60000
@@ -670,12 +737,14 @@ object UpdateManager {
                 conn.connect()
                 if (conn.responseCode >= 400) throw java.io.IOException("服务器返回 ${conn.responseCode}")
                 var total = conn.contentLength.toLong()
-                // 服务器偶尔不给 Content-Length，退回更新信息里带的总大小
-                if (total <= 0) total = info.apkSize
+                // 服务器偶尔不给 Content-Length，退回更新信息 / HEAD 拿到的总大小
+                if (total <= 0) total = knownSize
+                if (total > 0) {
+                    val t = "安装包总大小：${sizeLabel(total)}"
+                    handler.post { localSizeTv?.text = t }
+                }
                 handler.post {
-                    val txt = if (total > 0)
-                        "安装包总大小 ${sizeMb(total)}，正在下载…"
-                    else "正在下载…"
+                    val txt = "正在下载…"
                     if (onProgress != null) onProgress(txt) else progressTv?.text = txt
                 }
                 conn.inputStream.use { input ->
@@ -697,13 +766,12 @@ object UpdateManager {
                             val now = System.currentTimeMillis()
                             if (now - lastPost > 200) {
                                 lastPost = now
-                                val mb = "%.1f".format(sum / 1024.0 / 1024.0)
-                                val totalMb = "%.1f".format(total / 1024.0 / 1024.0)
                                 val percent = if (total > 0) sum * 100 / total else -1
+                                val unit = sizeParts(total).second
                                 handler.post {
                                     val txt =
-                                        if (percent >= 0) "已经下载 $mb / $totalMb MB（$percent%）"
-                                        else "已经下载 ${mb} MB 啦"
+                                        if (percent >= 0) "已经下载 ${sizeInUnit(sum, unit)} / ${sizeInUnit(total, unit)}（$percent%）"
+                                        else "已经下载 ${sizeLabel(sum)} 啦"
                                     if (onProgress != null) onProgress(txt)
                                     else progressTv?.text = txt
                                 }
@@ -790,6 +858,7 @@ object UpdateManager {
      * 只有一条的那天直接铺开显示、不显示箭头。
      */
         private val CHANGELOG = listOf(
+        ChangelogItem("v1.0.0.93", "2026-12-07-v231", "安装包大小一眼看清 📦 —— ① 下载框里「安装包总大小」单独一行常驻，打开下载就显示，不藏在更新说明里；更新按钮上也直接标出总大小。② 大小统一按 1000 进位：够 1000 就换更大的单位——超过 1000KB 显示 MB、超过 1000MB 显示 GB，更新提示页与下载进度框同步生效，不再固定按 1024 只写 MB。③ 下载进度「已下载 / 总大小（百分比）」两边用同一单位，读起来更直观；大小拿不到时自动向服务器问一次。④ 覆盖安装即可 💙"),
         ChangelogItem("v1.0.0.92", "2026-12-07-v230", "退出不闪退，素材必完整，下载看得见大小 ⬇️ —— ① 修掉退出视频页闪退：退出时先摘掉 VideoView 的 prepared / 错误 / 播放完成回调、停掉刷新和取段线程，再停播放器，所有回调统一兜异常，不再让系统解码器崩在已释放的播放器上。② 修掉更新素材闪退：去掉 v1.0.0.91 新加的 MediaMetadataRetriever（部分机型 native 解码会崩），改成纯字节长度判定——每段至少 4MB 且与服务器长度一致才认完整版，内置 40 秒片段进不来；每段失败自动重试一次。③ 更新仍走原子换名 + 失败自愈，遇到弱网整轮回滚、字幕映射一起还原，绝不留半截视频。④ 播放页中文字幕从 200dp 再上移到 260dp。⑤ 更新提示页和下载进度框都显示 APK 总大小，下载中显示「已下载 / 总大小（百分比）」。⑥ 覆盖安装即可 💙"),
         ChangelogItem("v1.0.0.91", "2026-12-07-v229", "更新不再闪退，换上的都是完整版，字幕再上移 ⬆️ —— ① 联网更新全面加固：只持有应用上下文、后台任务兜住所有异常、进度回调切主线程并节流，更新中途切页面 / 退出都不会再把 App 带崩。② 完整版双校验：每段下载后既要比对服务器文件长度，还要用系统解码器读出真实时长，必须满 2 分钟以上才认，40 秒片段和半截文件都进不来。③ 落盘改成同目录原子换名：旧素材先退到备份，新素材就位后才删备份；中途被杀 / 断电也不会留下半截正式文件，下次打开自动把备份换回来，失败整轮回滚、字幕映射一起还原。④ 播放页中文字幕从底部 140dp 再上移到 200dp，离控制条更远、不压画面下沿，逐字高亮与口型对齐照旧。⑤ 覆盖安装即可 💙"),
         ChangelogItem("v1.0.0.90", "2026-12-07-v228", "素材更新更稳，字幕上移不挡画面 ⬆️ —— ① 联网更新改成「全部完整才替换」：4 段素材都下载完、长度都对得上才一次性换新，中途失败或退出就整轮回滚，绝不会留下半截视频或不是完整版的拼凑素材，旧的完整素材照常能播。② 播放页的中文字幕往上挪了，挪到快退 / 暂停 / 快进 / 倍速控制条的上方，不再挡着画面最下边，逐字高亮照旧。③ 列表里计时器卡片上的按钮改紧凑排布，视频 / 联网两颗按钮加进来后卡片也不再比普通倒计时卡片大，尺寸一致。④ 覆盖安装即可 💙"),
