@@ -147,28 +147,6 @@
                 android:textStyle="bold" />
         </FrameLayout>
 
-        <!-- 菜单项：计时器（青色玻璃圆钮，扇形排布，v1.0.0.79） -->
-        <FrameLayout
-            android:id="@+id/menuItemTimer"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:layout_gravity="bottom|end"
-            android:layout_margin="16dp"
-            android:background="@drawable/circle_btn"
-            android:clickable="true"
-            android:focusable="true"
-            android:visibility="invisible">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center"
-                android:text="计"
-                android:textColor="#001018"
-                android:textSize="24sp"
-                android:textStyle="bold" />
-        </FrameLayout>
-
         <!-- 菜单项：关于（青色玻璃圆钮，扇形排布） -->
         <FrameLayout
             android:id="@+id/menuItemAbout"
