@@ -23,10 +23,16 @@ so you only need to glance at it to check how much time is left.
 
 ---
 
-## Current Version & Recent Updates (v1.0.0.93)
+## Current Version & Recent Updates (v1.0.0.95)
 
-> Latest version: **v1.0.0.93** (versionCode 231). Download the latest APK from
+> Latest version: **v1.0.0.95** (versionCode 232). Download the latest APK from
 > [Releases](https://github.com/baigao110/daojishi/releases/latest) and install directly.
+
+What changed in v1.0.0.95:
+
+- **Total APK size shown in both places**: the download box keeps a dedicated "Total APK size" line visible from the moment it opens; the update prompt page shows the same "Total APK size" row, and the action buttons carry the size too.
+- **One 1000-based formatter everywhere**: over 1000KB shows MB, over 1000MB shows GB — the update prompt, download box, buttons and live progress all use the same units ("downloaded X / total Y (percent)" uses one unit on both sides). Decimal formatting is locale-stable.
+- **Unknown size gets filled in**: when an older update endpoint provides no size, the prompt page quietly asks the server in the background and fills in both the size row and the "Update now" button instead of leaving "size unknown" on screen.
 
 What changed in v1.0.0.93:
 
