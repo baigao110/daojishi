@@ -23,15 +23,15 @@ so you only need to glance at it to check how much time is left.
 
 ---
 
-## Current Version & Recent Updates (v1.0.0.89)
+## Current Version & Recent Updates (v1.0.0.90)
 
-> Latest version: **v1.0.0.89** (versionCode 227). Download the latest APK from
+> Latest version: **v1.0.0.90** (versionCode 228). Download the latest APK from
 > [Releases](https://github.com/baigao110/daojishi/releases/latest) and install directly.
 
-What changed in v1.0.0.89:
+What changed in v1.0.0.90:
 
-- **Word-by-word subtitles that match the lips**: the Chinese subtitles are no longer preset lines. They come from speech recognition on the actual bundled crosstalk / sketch audio, timed to each spoken sentence, with each character highlighted as it is said (spoken characters turn cyan). Existing burned-in captions remain as a supplement.
-- **Playback follows the timer's remaining time**: the video stops when the timer ends instead of always running for 24 hours. The clip library is organized as a continuous 24-hour loop pool: short clips are chained randomly, and timers longer than a day keep looping until their end time. Rewind / pause / forward / speed, resume after exit, online clip refresh and live progress all work as before.
+- **Safer clip refresh**: online update now replaces local videos only when all four downloads finish and pass a length check. Any failure or interruption rolls back the whole round, so you never end up with partial videos; your existing complete clips keep playing.
+- **Subtitle moved up, timer cards resized**: the Chinese subtitle now sits above the rewind / pause / forward / speed bar instead of hugging the bottom of the screen. Timer cards use compact chips, so the extra Video and Network buttons no longer make the card bigger than a regular countdown card.
 
 What changed in v1.0.0.87:
 
@@ -159,7 +159,7 @@ Full update history: [Releases](https://github.com/baigao110/daojishi/releases).
 ### Countdown management
 
 - **Free add / edit / delete**: title, target date-time and note are all editable
-- **Timer (v1.0.0.79, refined in v1.0.0.89)**: bottom-right "＋" → timer, pick the amount and the year / month / day / hour / minute / second from two matching glass dropdowns, with the future end time previewed live. The number range depends on the unit: year 1–9999 / month 1–12 / day 1–31 / hour·minute·second 1–60, and the amount dropdown also lets you type a number and tap "Use". Timer cards have "Video" and "联网" buttons next to Animation and Color: Video plays bundled crosstalk / sketches instantly offline, with word-by-word Chinese subtitles synced to the real speech, playing until the timer ends from a 24-hour looping clip pool, chaining clips as needed, resumable after exit, with rewind / pause / forward / speed controls; 联网 refreshes the clips from the web with live download progress that can be tapped to show a percentage. Dropdowns hug their buttons, and the fan-menu buttons have wider spacing. OK creates a second-precise countdown; Cancel leaves the list untouched
+- **Timer (v1.0.0.79, refined in v1.0.0.90)**: bottom-right "＋" → timer, pick the amount and the year / month / day / hour / minute / second from two matching glass dropdowns, with the future end time previewed live. The number range depends on the unit: year 1–9999 / month 1–12 / day 1–31 / hour·minute·second 1–60, and the amount dropdown also lets you type a number and tap "Use". Timer cards have "Video" and "联网" buttons next to Animation and Color, laid out compactly so the card stays the same size as a regular countdown card: Video plays bundled crosstalk / sketches instantly offline, with word-by-word Chinese subtitles synced to the real speech and moved above the control bar, playing until the timer ends from a 24-hour looping clip pool, chaining clips as needed, resumable after exit, with rewind / pause / forward / speed controls; 联网 refreshes the clips from the web only when all four downloads are complete, rolls back on interruption, and shows live download progress that can be tapped to show a percentage. Dropdowns hug their buttons, and the fan-menu buttons have wider spacing. OK creates a second-precise countdown; Cancel leaves the list untouched
 - **12 display modes** (cycle through them with the 「模式」 Mode button on a card; the mode always
   outputs the unit you picked — the format never changes automatically with the remaining time):
 
