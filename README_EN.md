@@ -23,10 +23,15 @@ so you only need to glance at it to check how much time is left.
 
 ---
 
-## Current Version & Recent Updates (v1.0.0.95)
+## Current Version & Recent Updates (v1.0.0.96)
 
-> Latest version: **v1.0.0.95** (versionCode 232). Download the latest APK from
+> Latest version: **v1.0.0.96** (versionCode 233). Download the latest APK from
 > [Releases](https://github.com/baigao110/daojishi/releases/latest) and install directly.
+
+What changed in v1.0.0.96:
+
+- **Cleaner update prompt**: the "new version found" card drops the orange "Release notes" heading and the long text beneath it, leaving just Release date / Current version / Total APK size. Those three rows now use bright cyan labels with bold white values for better contrast on the dark glass card.
+- **Download box shows only progress**: the separate "Total APK size" line is gone; only "Downloaded X / total Y (percent)" remains. Sizes still use 1000-based units (1000KB → 1MB, 1000MB → 1GB), with a server lookup when the size is unknown.
 
 What changed in v1.0.0.95:
 
