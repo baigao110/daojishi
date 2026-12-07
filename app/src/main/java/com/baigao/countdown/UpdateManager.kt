@@ -34,6 +34,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.text.RegexOption
 
 /**
  * 应用内更新管理器（纯框架实现，零第三方依赖）。
@@ -294,7 +295,6 @@ object UpdateManager {
             if (num <= 0) return null
 
             var apkUrl = ""
-            var sizeText = ""
             var apkSize = 0L
             val assets = o.optJSONArray("assets")
             if (assets != null) {
@@ -303,7 +303,6 @@ object UpdateManager {
                     if (a.optString("name", "").endsWith(".apk", ignoreCase = true)) {
                         apkUrl = a.optString("browser_download_url", "")
                         apkSize = a.optLong("size", 0L)
-                        if (apkSize > 0) sizeText = "（${sizeLabel(apkSize)}）"
                         break
                     }
                 }
@@ -312,7 +311,7 @@ object UpdateManager {
 
             var note = o.optString("body", "").trim()
             if (note.length > 800) note = note.substring(0, 800) + "..."
-            if (sizeText.isNotEmpty()) note = "$sizeText\n$note"
+            // v1.0.0.98：不再把「（6.36 MB）」塞到说明开头——页面已有「安装包总大小」独立行，重复无意义
             // 发布日期：GitHub 给的是 UTC，转成本地年月日（否则跨时区会差一天）
             val date = formatReleaseDate(o.optString("published_at", "")).ifEmpty {
                 changelogDateOf(name)
@@ -663,7 +662,25 @@ object UpdateManager {
         }
     }
 
-    /** 更新提示的内容：发布日期 / 当前版本 / 安装包总大小（v1.0.0.96 起不再显示更新日志说明）。 */
+    /**
+     * v1.0.0.98：剥掉更新说明开头的模板行——「倒计时安卓版 vX」横幅和孤立的「（x MB）」大小行。
+     * 这两行加上橘黄「更新日志」标题就是真机截图里被圈掉的部分，正文从第一条实际说明开始。
+     */
+    private fun cleanReleaseNote(note: String): String {
+        val lines = note.lineSequence()
+            .map { it.trim() }
+            .dropWhile {
+                it.isEmpty() ||
+                        it == "更新日志：" ||
+                        it.startsWith("倒计时安卓版") ||
+                        (it.startsWith("（") && it.endsWith("）") &&
+                                it.contains(Regex("(B|KB|MB|GB|TB)", RegexOption.IGNORE_CASE)))
+            }
+            .toList()
+        return lines.joinToString("\n").trim()
+    }
+
+    /** 更新提示的内容：发布日期 / 当前版本 / 安装包总大小 / 更新说明正文。 */
     fun fillUpdateContent(ctx: Context, host: LinearLayout, info: UpdateInfo) {
         refreshCurrentVersion(ctx)
         host.addView(kvRow(ctx, "发布日期", info.date.ifEmpty { "未知" }))
@@ -672,6 +689,19 @@ object UpdateManager {
         kvRow(ctx, "安装包总大小", sizeLabel(info.apkSize)).apply {
             tag = TAG_SIZE_ROW
             host.addView(this)
+        }
+        // v1.0.0.98：恢复更新说明正文（截图里被圈掉的是橘黄标题和开头两行模板，正文要保留）。
+        // 不再加 sectionTitle("更新日志") 那个橘黄小标题，用低调灰标签「更新信息：」代替。
+        val note = cleanReleaseNote(info.note)
+        if (note.isNotEmpty()) {
+            val label = bodyText(ctx, "更新信息：", 13f, 0xFF9AA0B5.toInt())
+            label.setTypeface(label.typeface, Typeface.BOLD)
+            label.layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(ctx, 10) }
+            host.addView(label)
+            host.addView(bodyText(ctx, note))
         }
     }
 
@@ -858,6 +888,8 @@ object UpdateManager {
      * 只有一条的那天直接铺开显示、不显示箭头。
      */
         private val CHANGELOG = listOf(
+        ChangelogItem("v1.0.0.98", "2026-12-07-v235", "更新提示页再调整 📝 —— ① 删掉橘黄色的「更新日志」小标题，以及说明开头那两行模板文字（孤零零的大小数字和「倒计时安卓版 vX」横幅），不再占位置。② 保留真正的更新说明正文，用低调的灰色「更新信息：」标签引出，发布日期 / 当前版本 / 安装包总大小和三个按钮都不动。③ 覆盖安装即可 💙"),
+        ChangelogItem("v1.0.0.97", "2026-12-07-v234", "视频素材与退出稳定性 🛠 —— ① 更新素材成功后立刻删掉旧备份，重新打开视频页不再把完整版退回 40 秒片段。② 完整版校验收紧，必须拿到服务器准确长度且实下字节一致，拿不到就放弃本轮。③ 退出视频页不再闪退，销毁时先摘播放器与回调，续播位置改从定时缓存读取。④ 覆盖安装即可 💙"),
         ChangelogItem("v1.0.0.96", "2026-12-07-v233", "更新提示页更清爽 📦 —— ① 发现新版本的卡片里删掉橘黄色的「更新日志」小标题和下面那段说明文字，只留发布日期 / 当前版本 / 安装包总大小三行；这三行文字改成亮青色标签 + 纯白加粗数字，深色玻璃底上更看得清。② 下载框里去掉单独一行的「安装包总大小」，只保留「已经下载 X / 总大小 Y（百分比）」这一行进度，进度条更干净。③ 大小仍按 1000 进位显示（1000KB → 1MB、1000MB → 1GB），拿不到大小时照旧自动问服务器。④ 覆盖安装即可 💙"),
         ChangelogItem("v1.0.0.95", "2026-12-07-v232", "安装包大小显示更稳 📦 —— ① 下载框里「安装包总大小」单独一行常驻，打开下载就显示；更新提示页同样显示「安装包总大小」，与按钮上的大小口径一致。② 两处都按 1000 进位：超过 1000KB 显示 MB、超过 1000MB 显示 GB，下载进度「已下载 / 总大小（百分比）」两边同单位。③ 老版本接口没带大小时，更新提示页一打开就后台向服务器问一次，问到就自动回填总大小和「马上更新」按钮，不再停在那儿显示「大小未知」；小数点格式固定，不受系统语言影响。④ 覆盖安装即可 💙"),
         ChangelogItem("v1.0.0.93", "2026-12-07-v231", "安装包大小一眼看清 📦 —— ① 下载框里「安装包总大小」单独一行常驻，打开下载就显示，不藏在更新说明里；更新按钮上也直接标出总大小。② 大小统一按 1000 进位：够 1000 就换更大的单位——超过 1000KB 显示 MB、超过 1000MB 显示 GB，更新提示页与下载进度框同步生效，不再固定按 1024 只写 MB。③ 下载进度「已下载 / 总大小（百分比）」两边用同一单位，读起来更直观；大小拿不到时自动向服务器问一次。④ 覆盖安装即可 💙"),
