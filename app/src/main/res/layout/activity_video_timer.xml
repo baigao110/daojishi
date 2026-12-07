@@ -74,6 +74,68 @@
         android:shadowDy="1"
         android:shadowRadius="3" />
 
+    <!-- v1.0.0.88：本地播放控制条 —— 快退 15 秒 / 暂停继续 / 快进 15 秒 / 倍速 -->
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="86dp"
+        android:background="@drawable/glass_card_strong"
+        android:orientation="horizontal"
+        android:padding="6dp">
+
+        <Button
+            android:id="@+id/timerVideoRewind"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/glass_chip"
+            android:minHeight="0dp"
+            android:minWidth="0dp"
+            android:padding="8dp"
+            android:text="快退15秒"
+            android:textColor="#FFEAF6FF"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/timerVideoPlayPause"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/glass_chip"
+            android:minHeight="0dp"
+            android:minWidth="0dp"
+            android:padding="8dp"
+            android:text="暂停"
+            android:textColor="#FFEAF6FF"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/timerVideoForward"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/glass_chip"
+            android:minHeight="0dp"
+            android:minWidth="0dp"
+            android:padding="8dp"
+            android:text="快进15秒"
+            android:textColor="#FFEAF6FF"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/timerVideoSpeed"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/glass_chip"
+            android:minHeight="0dp"
+            android:minWidth="0dp"
+            android:padding="8dp"
+            android:text="倍速 1.0倍"
+            android:textColor="#FFEAF6FF"
+            android:textSize="12sp" />
+    </LinearLayout>
+
     <!-- 下载 / 错误提示：下载完成后自动隐藏 -->
     <TextView
         android:id="@+id/timerVideoLoading"
