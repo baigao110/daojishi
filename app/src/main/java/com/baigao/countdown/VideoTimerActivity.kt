@@ -2,6 +2,7 @@ package com.baigao.countdown
 
 import android.app.Activity
 import android.content.Context
+import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.os.Bundle
 import android.os.Handler
@@ -49,39 +50,84 @@ object TimerVideoClips {
 }
 
 /**
- * v1.0.0.88：卡片上的「联网」按钮走这里更新视频素材。
- * v1.0.0.90：4 段先全部下载到临时文件并校验完整长度，全部成功才一次性替换正式文件；
- * 中途失败 / 被中断就全部回滚，播放页读到的永远是完整素材，不会出现半截或非完整版组合。
- * 进度回调在后台线程触发，调用方负责切回 UI 线程；同一时刻只允许一轮更新。
+ * 卡片上的「联网」按钮走这里更新视频素材。
+ * v1.0.0.91：整轮更新加固，专治「更新中途闪退 + 换出来不是完整版」——
+ * 1. 4 段先下载到 .download 临时文件，严格校验 HEAD 长度，并用 MediaMetadataRetriever
+ *    读出真实时长（必须 >= 2 分钟，内置 40 秒片段进不来），保证换上的是完整版；
+ * 2. 全部通过后才用同目录 rename 原子换名（旧文件先退到 .bak），不再逐字节 copyTo，
+ *    进程被杀 / 断电也不会留下半截正式文件；任何一步失败都把 .bak 原样换回来；
+ * 3. 回调统一切主线程并节流，整个后台任务 catch Throwable，任何异常都不会把 App 带崩；
+ * 4. 只持有 applicationContext，更新期间页面旋转 / 退出都不影响，也不会泄漏 Activity。
  */
 object VideoLibraryUpdater {
     private const val PREFS = "timer_video_library"
     private val busy = AtomicBoolean(false)
+    private val main = Handler(Looper.getMainLooper())
     fun isBusy(): Boolean = busy.get()
+
+    /**
+     * 启动时自愈：上次更新被杀进程时若已把旧素材退到 .bak，先原样换回来；
+     * 再清掉 .download / .new 临时文件。正式文件不会被误删。
+     */
+    fun cleanup(ctx: Context) {
+        val dir = File(ctx.filesDir, "timer_videos")
+        if (!dir.exists()) return
+        for (clip in TimerVideoClips.CLIPS) {
+            val bak = File(dir, clip.asset + ".bak")
+            if (!bak.exists()) continue
+            try {
+                val target = File(dir, clip.asset)
+                if (target.exists()) target.delete()
+                bak.renameTo(target)
+            } catch (_: Exception) {}
+        }
+        for (f in dir.listFiles() ?: return) {
+            val n = f.name
+            if (n.endsWith(".download") || n.endsWith(".new")) {
+                try { f.delete() } catch (_: Exception) {}
+            }
+        }
+    }
+
+    /** 用系统解码器读真实时长；读不出来返回 0，交给调用方按长度兜底。 */
+    private fun durationMs(file: File): Long {
+        val r = MediaMetadataRetriever()
+        return try {
+            r.setDataSource(file.absolutePath)
+            (r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION) ?: "0")
+                .toLongOrNull() ?: 0L
+        } catch (_: Throwable) {
+            0L
+        } finally {
+            try { r.release() } catch (_: Throwable) {}
+        }
+    }
 
     fun lastUpdated(ctx: Context): Long =
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong("updated_at", 0L)
 
-    /** done / total 是累计字节数，index / count 是当前第几段 / 共几段。 */
+    /** done / total 是累计字节数，index / count 是当前第几段 / 共几段。回调已切回主线程。 */
     fun update(
         ctx: Context,
         onProgress: (done: Long, total: Long, index: Int, count: Int) -> Unit,
         onDone: (ok: Boolean, message: String) -> Unit
     ) {
         if (!busy.compareAndSet(false, true)) {
-            onDone(false, "正在更新中，请稍候")
+            main.post { onDone(false, "正在更新中，请稍候") }
             return
         }
+        // 只留应用上下文：更新期间页面退出 / 旋转都不会持有 Activity，也不会内存泄漏
+        val app = ctx.applicationContext
         Thread {
-            val clips = TimerVideoClips.CLIPS
-            val dir = File(ctx.filesDir, "timer_videos")
-            // v1.0.0.90：整轮原子更新——4 段全部下载完整才替换本地文件。
-            // 中途失败 / 被中断时原来的完整素材保持不动，绝不留半截视频或非完整版组合。
             var resultOk = false
             var resultMsg = "更新未完成，已保留原来的完整素材，请重试"
+            val clips = TimerVideoClips.CLIPS
+            val dir = File(app.filesDir, "timer_videos")
             val temps = arrayOfNulls<File>(clips.size)
+            val swapped = BooleanArray(clips.size)
             try {
                 if (!dir.exists() && !dir.mkdirs()) throw IOException("无法创建视频目录")
+                cleanup(app)  // 先自愈上次被杀进程留下的 .bak / 临时文件
                 // 每次更新把几条直链重新洗牌后落到固定文件名，素材组合会跟着变
                 val urls = clips.map { it.url }.shuffled()
                 val sizes = LongArray(clips.size) { -1L }
@@ -104,6 +150,17 @@ object VideoLibraryUpdater {
                     total += if (sizes[i] > 0) sizes[i] else 12L * 1024 * 1024
                 }
                 var done = 0L
+                var lastReport = 0L
+                // 进度也在后台节流，避免 64KB 一次回调把主线程队列塞满
+                fun report(index: Int, force: Boolean) {
+                    val now = System.currentTimeMillis()
+                    if (force || now - lastReport >= 80L) {
+                        lastReport = now
+                        val d = done
+                        val t = total
+                        main.post { onProgress(d, t, index, clips.size) }
+                    }
+                }
                 var allComplete = true
                 for (i in clips.indices) {
                     val tmp = File(dir, clips[i].asset + ".download")
@@ -116,47 +173,78 @@ object VideoLibraryUpdater {
                         conn.setRequestProperty("User-Agent", "Mozilla/5.0")
                         conn.inputStream.use { input ->
                             FileOutputStream(tmp).use { out ->
-                                val buf = ByteArray(64 * 1024)
+                                val buf = ByteArray(256 * 1024)
                                 while (true) {
                                     val n = input.read(buf)
                                     if (n < 0) break
                                     out.write(buf, 0, n)
                                     done += n
-                                    onProgress(done, total, i + 1, clips.size)
+                                    report(i + 1, false)
                                 }
                             }
                         }
                         conn.disconnect()
-                        // 完整素材至少 2MB；HEAD 拿到长度时必须逐字节对上，防止半截文件被当成完整版
                         val size = tmp.length()
                         val want = sizes[i]
-                        if (size < 2L * 1024 * 1024 || (want > 0 && size != want)) allComplete = false
-                    } catch (_: Exception) {
+                        // 完整版双校验：字节数和服务器一致；解码时长至少 2 分钟（排除 40 秒内置片段）
+                        if (size < 2L * 1024 * 1024 || (want > 0 && size != want)) {
+                            allComplete = false
+                        } else {
+                            val dur = durationMs(tmp)
+                            if (dur in 1..119999L) allComplete = false
+                        }
+                    } catch (_: Throwable) {
                         allComplete = false
                     }
-                    onProgress(done, total, i + 1, clips.size)
+                    report(i + 1, true)
                     if (!allComplete) break
                 }
                 if (allComplete && temps.all { it != null && it.exists() }) {
-                    // 全部就位后一次性落盘；字幕映射跟着一起换，避免视频换了字幕没换
+                    // 原子换名：旧文件先退到 .bak，新文件再改名就位；
+                    // 不用 copyTo，进程被杀也不会把正式文件写成半截。
                     for (i in clips.indices) {
-                        temps[i]!!.copyTo(File(dir, clips[i].asset), overwrite = true)
-                        TimerVideoSubtitles.rememberAsset(ctx, clips[i].asset, urls[i])
+                        val target = File(dir, clips[i].asset)
+                        val bak = File(dir, clips[i].asset + ".bak")
+                        val next = File(dir, clips[i].asset + ".new")
+                        if (bak.exists()) bak.delete()
+                        if (target.exists() && !target.renameTo(bak)) throw IOException("备份旧素材失败")
+                        if (!temps[i]!!.renameTo(next)) throw IOException("准备新素材失败")
+                        if (!next.renameTo(target)) throw IOException("替换素材失败")
+                        swapped[i] = true
                     }
-                    ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                    // 全部换完才改字幕映射，视频和字幕不会错位
+                    for (i in clips.indices) {
+                        TimerVideoSubtitles.rememberAsset(app, clips[i].asset, urls[i])
+                    }
+                    app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                         .putLong("updated_at", System.currentTimeMillis()).apply()
                     resultOk = true
-                    resultMsg = "视频素材已更新，下次点开就是完整版新素材"
+                    resultMsg = "视频素材已更新为完整版，下次点开就是新素材"
                 }
-            } catch (_: Exception) {
-                resultMsg = "更新失败，已保留原来的完整素材"
+            } catch (_: Throwable) {
+                resultMsg = "更新失败，已保留原来的完整素材，请重试"
             } finally {
-                for (tmp in temps) {
-                    if (tmp?.exists() == true) tmp.delete()
+                // 任何一步失败都把旧素材换回来，映射也清掉回到内置时间轴
+                if (!resultOk) {
+                    app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().apply {
+                        for (clip in clips) remove("subtitle_${clip.asset}")
+                    }.apply()
+                }
+                for (i in clips.indices) {
+                    val target = File(dir, clips[i].asset)
+                    val bak = File(dir, clips[i].asset + ".bak")
+                    if (swapped[i]) {
+                        try {
+                            if (target.exists()) target.delete()
+                            if (bak.exists()) bak.renameTo(target)
+                        } catch (_: Throwable) {}
+                    }
+                    temps[i]?.let { if (it.exists()) it.delete() }
+                    File(dir, clips[i].asset + ".new").let { if (it.exists()) it.delete() }
                 }
                 busy.set(false)
             }
-            onDone(resultOk, resultMsg)
+            main.post { onDone(resultOk, resultMsg) }
         }.apply {
             isDaemon = true
             start()
@@ -271,6 +359,8 @@ class VideoTimerActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // v1.0.0.91：若上次更新中途被杀进程，先把 .bak 旧素材换回来并清掉临时文件
+        VideoLibraryUpdater.cleanup(applicationContext)
         val now = System.currentTimeMillis()
         timerTitle = intent.getStringExtra(EXTRA_TITLE) ?: "计时器"
         timerId = intent.getStringExtra(EXTRA_ID) ?: ""
