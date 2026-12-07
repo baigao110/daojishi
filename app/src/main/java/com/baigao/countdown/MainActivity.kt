@@ -18,25 +18,30 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.text.InputType
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import android.widget.Button
 import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.ArrayAdapter
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ListView
 import android.widget.PopupWindow
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import org.json.JSONObject
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Collections
-import java.util.Date
 import java.util.Locale
 
 class MainActivity : Activity() {
@@ -52,6 +57,9 @@ class MainActivity : Activity() {
 
     /** v156：卡片上「显示模式 / 动画 / 颜色」三颗按钮弹出的下拉面板（同一时刻只开一层）。 */
     private var pickPopup: PopupWindow? = null
+
+    /** v1.0.0.88：正在联网更新视频素材的卡片行，进度只刷这一行。 */
+    private var updatingRow: CountdownRow? = null
 
     /** 已被用户删除的内置倒计时类型（存 SharedPreferences，避免下次启动又被自动补齐）。 */
     private lateinit var removedPrefs: SharedPreferences
@@ -70,8 +78,10 @@ class MainActivity : Activity() {
     private lateinit var orderPrefs: SharedPreferences
 
     /**
-     * 内置小倒计时的出厂顺序（越靠前走得越少）：每分钟、每5分钟、每10分钟、每半小时、
-     * 每小时、当日 → 每周 → 当月 → GTA6 → 双11 → 双12 → 今年。
+     * 内置小倒计时的出厂顺序（越靠前走得越少）：每分钟 → 每5分钟、每10分钟、每半小时、
+     * 每小时、当日 → 每周 → 当月 → 11/22零点 → 11/22下午1点半 → 双12 → 今年 →
+     * 除夕 → 春节初一 → 2026/2027 二十四节气 48 档（小寒打头）。
+     * ⚠️ v1.0.0.65：GTA6 与双11 两档整体下线、不可找回（见 purgeRetiredBuiltIns）。
      * ⚠️ v154 把 v151 那批（每2~9分钟、每2~23 小时，共 29 个档）整个下线了：出厂顺序与
      *    「倒计时类型」里都摘掉，老数据里的那几十条由 dropRetiredSteps() 启动即清。
      *    数量与顺序都不写死在文案里（见下面几处文案），免得再添一档时又漏改一处。
@@ -80,21 +90,25 @@ class MainActivity : Activity() {
      * 所以「自定义排序」怎么拖都不会污染默认顺序 —— 想回到出厂顺序，
      * 在「找回小内置」里点「主界面默认排序」即可。
      */
-    private val defaultBuiltInOrder = listOf(
-        BuiltIn.MINUTE,
-        BuiltIn.FIVE_MIN,
-        BuiltIn.TEN_MIN, BuiltIn.HALF_HOUR, BuiltIn.HOUR,
-        BuiltIn.DAY, BuiltIn.WEEK, BuiltIn.MONTH,
-        BuiltIn.GTA6,
-        BuiltIn.DOUBLE_11, BuiltIn.DOUBLE_12,  // 双11 / 双12：紧接 GTA6，顺序 GTA6 → 双11 → 双12
-        BuiltIn.YEAR  // v165：今年倒计时
-    )
+    private val defaultBuiltInOrder: List<Int> =
+        // v1.0.0.70（210）：常规档照旧在前，「今年倒计时」之后依次是除夕、春节初一，
+        // 再接 2026 / 2027 二十四节气 48 档（小寒打头）；新档由 ensureFreshBuiltIns 强制补回。
+        listOf(
+            BuiltIn.MINUTE,
+            BuiltIn.FIVE_MIN,
+            BuiltIn.TEN_MIN, BuiltIn.HALF_HOUR, BuiltIn.HOUR,
+            BuiltIn.DAY, BuiltIn.WEEK, BuiltIn.MONTH,
+            BuiltIn.NOV22, BuiltIn.NOV22_1330,  // v199：当月之后；v1.0.0.65 起 GTA6 / 双11 已下线
+            BuiltIn.DOUBLE_12,
+            BuiltIn.YEAR,  // v165：今年倒计时
+            BuiltIn.CHUXI, BuiltIn.SPRING_FESTIVAL  // v210：紧跟今年，排在小寒等 48 档节气前面
+        ) + (BuiltIn.JIEQI_2026_FIRST..BuiltIn.JIEQI_2027_LAST).toList()
 
     /**
      * 内置项的名字 / 默认备注，按类型索引（顺序单独由 defaultBuiltInOrder 管）。
      * 名字一律取 BuiltIn.nameOf() —— 卡片、下拉框、恢复内置对话框三处不会各写一份编错。
      */
-    private val builtInInfo = listOf(
+    private val builtInInfo = (listOf(
         BuiltIn.MINUTE to "距离本分钟结束",
         BuiltIn.FIVE_MIN to "距离本5分钟结束",
         BuiltIn.TEN_MIN to "距离本10分钟结束",
@@ -103,10 +117,16 @@ class MainActivity : Activity() {
         BuiltIn.DAY to "距离今日结束",
         BuiltIn.WEEK to "距离本周结束",
         BuiltIn.MONTH to "距离本月结束",
-        BuiltIn.GTA6 to "距离 GTA6 发售（2026-11-19 08:00）",
-        BuiltIn.DOUBLE_11 to "距离双11（11月11日 0点整）",
+        BuiltIn.NOV22 to "距离2026年11月22日0点整",
+        BuiltIn.NOV22_1330 to "距离2026年11月22日13点30分",
         BuiltIn.DOUBLE_12 to "距离双12（12月12日 0点整）",
         BuiltIn.YEAR to "距离今年结束",
+    ) + (BuiltIn.JIEQI_2026_FIRST..BuiltIn.JIEQI_2027_LAST).map { t ->
+        t to "距离${BuiltIn.jieqiText(t)}"
+    } + listOf(
+        BuiltIn.CHUXI to "距离除夕（农历腊月最后一天）",
+        BuiltIn.SPRING_FESTIVAL to "距离春节初一（农历正月初一）"
+    )
     ).associate { it.first to Pair(BuiltIn.nameOf(it.first), it.second) }
 
     // 多选删除
@@ -122,6 +142,8 @@ class MainActivity : Activity() {
     private lateinit var menuItemAbout: View
     private lateinit var menuItemRestore: View
     private lateinit var menuItemMedicine: View
+    /** v1.0.0.79：加号扇形菜单里的「计时器」入口。 */
+    private lateinit var menuItemTimer: View
     private var menuOpen = false
 
     /** 主界面每秒刷新一次，让列表里的倒计时数字实时跳动（风格与悬浮窗一致）。 */
@@ -207,7 +229,7 @@ class MainActivity : Activity() {
         }
     }
 
-    /** 读取本地数据，并确保出厂顺序里那些内置项（每分钟 / 每5分钟 / 每10分钟 / 每半小时 / 每小时 / 当日 / 每周 / 当月 / GTA6 / 双11 / 双12 / 今年）始终存在。 */
+    /** 读取本地数据，并确保出厂顺序里那些内置项（每分钟 … 当月 / 11/22 两档 / 双12 / 今年）始终存在。 */
     private fun loadData() {
         data = CountdownStore.load(this)
         // 新增的内置倒计时随 APK 出厂：全新安装清空历史删除标记；升级 / 重装时把
@@ -220,11 +242,17 @@ class MainActivity : Activity() {
         dropRetiredSteps()
         // v1.0.0.63：华都云境悦府整套倒计时整体删除、不可找回（见 purgeHuaduAll）
         purgeHuaduAll()
+        // v1.0.0.65：GTA6 / 双11 两档整体删除、不可找回（见 purgeRetiredBuiltIns）
+        purgeRetiredBuiltIns()
         if (ensureBuiltInTimers()) CountdownStore.save(this, data)
         // 内置小倒计时的顺序：拖过就按拖出来的顺序，没拖过就按出厂顺序（见 defaultBuiltInOrder）
         applyBuiltInOrder()
         // 归零的华都云境悦府12~20日倒计时：自动删除并弹「已完成使命」提示（华都已整体删除，此处对残留项兜底）
         reapCompletedMissions()
+        // v203：双12 归零删除后，连「已删除」标记 / 设置快照一起清掉，彻底不可找回
+        purgeRetiredDouble12()
+        // v199：把「11月22日零点倒计时」的每 X 提醒一次对齐到当前开关 / 条目状态
+        PickupReminder.sync(this)
     }
 
     /**
@@ -319,6 +347,81 @@ class MainActivity : Activity() {
         syncService()
     }
 
+    /**
+     * v203：双12倒计时「归零后即可删除，不用找回」的兜底清理。
+     * 双12 自本版起是固定目标 2026-12-12 00:00:00，到点由
+     * CountdownStore.reapCompletedMissions() 收割并写 mission_done_types；
+     * ensureBuiltIn() 与 missingBuiltIns() 都认这个标记，所以不会自动补齐、
+     * 「＋ → 恢复内置」里也不会列出。这里再把历史上手动删除时留下的
+     * 「已删除」标记与设置快照一并清掉，并清掉可能残留的条目，做到彻底不可找回。
+     * 没到归零时刻时完全不动它 —— 出厂清单里仍保留双12，照常倒计时到 12/12 零点。
+     */
+    private fun purgeRetiredDouble12() {
+        val due = (BuiltIn.fixedTargetMillis(BuiltIn.DOUBLE_12) ?: 0L) <= System.currentTimeMillis()
+        val done = CountdownStore.isMissionDone(this, BuiltIn.DOUBLE_12)
+        if (!due && !done) return
+        // 全新安装会 clear 掉历史标记：归零后补回来，ensureBuiltIn()/missingBuiltIns() 才认，
+        // 否则「＋ → 恢复内置」里又会冒出双12。
+        if (!done) {
+            val md = (removedPrefs.getStringSet("mission_done_types", emptySet())
+                ?: emptySet()).toMutableSet()
+            if (md.add(BuiltIn.DOUBLE_12.toString())) {
+                removedPrefs.edit().putStringSet("mission_done_types", md).apply()
+            }
+        }
+        var wiped = removedBuiltIns.remove(BuiltIn.DOUBLE_12)
+        removedPrefs.edit().remove("backup_${BuiltIn.DOUBLE_12}").apply()
+        for (key in removedPrefs.all.keys.toList()) {
+            if (key.startsWith("backup_${BuiltIn.DOUBLE_12}_")) {
+                removedPrefs.edit().remove(key).apply()
+                wiped = true
+            }
+        }
+        if (wiped) {
+            removedPrefs.edit()
+                .putStringSet("types", removedBuiltIns.map { it.toString() }.toSet())
+                .apply()
+        }
+        val gone = data.filter { it.builtIn == BuiltIn.DOUBLE_12 }
+        if (gone.isEmpty()) return
+        val ids = gone.map { it.id }.toHashSet()
+        data.removeAll { c -> c.id in ids }
+        CountdownStore.save(this, data)
+        rebuildList()
+        syncService()
+    }
+
+    /**
+     * v1.0.0.65：GTA6倒计时（builtIn=4）与双11倒计时（builtIn=55）整体删除、不可找回。
+     * 启动即清：把列表里这两条移走，并清掉删除时留的设置快照与「已删除」标记；
+     * 出厂清单（defaultBuiltInOrder）也已经摘掉，所以新装 / 升级 /「恢复内置」都不会再生成。
+     * 编号常量保留不回收：老数据里万一还躺着这两档，认得出来才清得干净。
+     */
+    private fun purgeRetiredBuiltIns() {
+        val retired = setOf(BuiltIn.GTA6, BuiltIn.DOUBLE_11)
+        val gone = data.filter { it.builtIn in retired }
+        // 列表里没有也要扫一遍标记与快照，免得「恢复内置」里还挂着可找回项
+        var wiped = false
+        for (t in retired) {
+            if (removedBuiltIns.remove(t)) wiped = true
+            removedPrefs.edit().remove("backup_$t").apply()
+            for (key in removedPrefs.all.keys.toList()) {
+                if (key.startsWith("backup_${t}_")) removedPrefs.edit().remove(key).apply()
+            }
+        }
+        if (wiped) {
+            removedPrefs.edit()
+                .putStringSet("types", removedBuiltIns.map { it.toString() }.toSet())
+                .apply()
+        }
+        if (gone.isEmpty()) return
+        val ids = gone.map { it.id }.toHashSet()
+        data.removeAll { c -> c.id in ids }
+        CountdownStore.save(this, data)
+        rebuildList()
+        syncService()
+    }
+
     /** 清掉「每 2~9 分钟 / 每 2~23 小时」那 29 个类型（13~41）的备份快照与「已删除」标记。 */
     private fun sweepRetiredStepKeys() {
         var wiped = false
@@ -392,8 +495,8 @@ class MainActivity : Activity() {
     /** 补齐全部内置倒计时；返回是否新建（新建后才需要落盘）。 */
     private fun ensureBuiltInTimers(): Boolean {
         // 新补的内置项一律插到列表最前面，所以按出厂顺序「倒着」补：
-        // 最后一个今年先插、第一个每分钟最后插，补完列表里内置项的顺序正好是
-        // 出厂顺序（见 defaultBuiltInOrder）：每分钟 → 每5/10分钟 → 每半小时 → 每小时 → 当日 → 每周 → 当月 → GTA6 → 双11 → 双12 → 今年
+        // 最后一个节气先插、第一个每分钟最后插，补完列表里内置项的顺序正好是
+        // 出厂顺序（见 defaultBuiltInOrder）：每分钟 → 每5/10分钟 → 每半小时 → 每小时 → 当日 → 每周 → 当月 → 11/22零点 → 11/22下午1点半 → 双12 → 今年 → 除夕 → 春节初一 → 2026/2027 二十四节气 48 档
         var added = false
         for (t in defaultBuiltInOrder.reversed()) {
             val info = builtInInfo[t] ?: continue
@@ -426,7 +529,7 @@ class MainActivity : Activity() {
                 remark = remark,
                 builtIn = type,
                 // 当月 / GTA6 的「标准模式」就是「天时分秒模式」（与记录读取时的数据升级保持一致）
-                displayMode = if (type in intArrayOf(BuiltIn.MONTH, BuiltIn.GTA6)) {
+                displayMode = if (type in intArrayOf(BuiltIn.MONTH, BuiltIn.GTA6, BuiltIn.NOV22, BuiltIn.NOV22_1330, BuiltIn.DOUBLE_12)) {
                     CountdownFormatter.MODE_DAY_HMS
                 } else 0,
                 isVisible = false   // 默认不强制弹出悬浮窗，可在列表中点「显示」
@@ -468,6 +571,8 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         UpdateManager.refreshCurrentVersion(applicationContext)
         setContentView(R.layout.activity_main)
+        // v1.0.0.76：云端备份静默保活（每 7 天最多一次，失败无感）
+        MedicineCloudSync.touch(this)
 
         removedPrefs = getSharedPreferences("builtin_removed", MODE_PRIVATE)
         removedBuiltIns.clear()
@@ -491,13 +596,14 @@ class MainActivity : Activity() {
         listContainer = findViewById(R.id.listContainer)
         dragLayer = findViewById(R.id.dragLayer)
 
-        // 扇形菜单：加号 -> 弹出“添加倒计时 / 吃药提醒 / 关于”；点空白收起
+        // 扇形菜单：加号 -> 弹出“添加倒计时 / 计时器 / 吃药提醒 / 关于”；点空白收起
         addBtn = findViewById(R.id.addBtn)
         menuBackdrop = findViewById(R.id.menuBackdrop)
         menuItemAdd = findViewById(R.id.menuItemAdd)
         menuItemAbout = findViewById(R.id.menuItemAbout)
         menuItemRestore = findViewById(R.id.menuItemRestore)
         menuItemMedicine = findViewById(R.id.menuItemMedicine)
+        menuItemTimer = findViewById(R.id.menuItemTimer)
 
         addBtn.setOnClickListener { toggleMenu() }
         menuBackdrop.setOnClickListener { closeMenu() }
@@ -505,6 +611,11 @@ class MainActivity : Activity() {
             if (!menuOpen) return@setOnClickListener
             closeMenu()
             startActivityForResult(Intent(this, AddEditActivity::class.java), REQ_EDIT)
+        }
+        menuItemTimer.setOnClickListener {
+            if (!menuOpen) return@setOnClickListener
+            closeMenu()
+            showTimerDialog()
         }
         menuItemAbout.setOnClickListener {
             if (!menuOpen) return@setOnClickListener
@@ -635,18 +746,18 @@ class MainActivity : Activity() {
         menuBackdrop.alpha = 0f
         menuBackdrop.animate().alpha(1f).setDuration(160).start()
 
-        // 扇形菜单（speed-dial 风格）：四个项都是 40dp 青色玻璃圆钮，锚定在右下角「+」按钮处，
-        // 打开时沿同一半径(R=115dp)的弧线、按 15°→93° 均匀张成扇形，紧紧贴着「+」按钮四周散开（贴近包围）。
-        // 圆钮更小（40dp）所以能把半径收到 115dp，四项真正紧凑地贴近加号四周排成扇形，互不重叠；
-        // 「找回小内置」是条件项（仅当确有内置不在列表时出现）。
-        // 角度映射：About(正上偏左15°) → Medicine(41°) → Add(67°) → Restore(水平左93°，条件项)
-        animateItemOut(menuItemAbout, -dp(38), -dp(119), 130)
-        animateItemOut(menuItemMedicine, -dp(83), -dp(95), 65)
-        animateItemOut(menuItemAdd, -dp(114), -dp(53), 0)
+        // 扇形菜单（speed-dial 风格）：五项都是 40dp 青色玻璃圆钮，锚定在右下角「+」按钮处。
+        // v1.0.0.80：把半径从 115dp 放大到 160dp，相邻圆钮中心距约 56dp、净间隙约 16dp，
+        // 手指点的时候不容易误触到隔壁那颗；仍沿同一条弧线按 20° 一张开，顺序不变。
+        // 角度映射：About(15°) → Medicine(35°) → Timer(55°) → Add(75°) → Restore(95°，条件项)
+        animateItemOut(menuItemAbout, -dp(41), -dp(155), 195)
+        animateItemOut(menuItemMedicine, -dp(92), -dp(131), 130)
+        animateItemOut(menuItemTimer, -dp(131), -dp(92), 65)
+        animateItemOut(menuItemAdd, -dp(155), -dp(41), 0)
         // 「恢复内置」只在确实有内置倒计时不在列表里时才出现；
-        // 四个都在列表时整项隐藏，点了加号也不会出现这一项。
+        // 全部都在列表时整项隐藏，点了加号也不会出现这一项。
         if (missingBuiltIns().isNotEmpty()) {
-            animateItemOut(menuItemRestore, -dp(123), -dp(2), 195)
+            animateItemOut(menuItemRestore, -dp(159), dp(14), 260)
         } else {
             menuItemRestore.visibility = View.GONE
             menuItemRestore.alpha = 0f
@@ -660,9 +771,10 @@ class MainActivity : Activity() {
         menuBackdrop.animate().alpha(0f).setDuration(160)
             .withEndAction { menuBackdrop.visibility = View.GONE }.start()
         animateItemIn(menuItemAdd, 0)
-        animateItemIn(menuItemMedicine, 65)
-        animateItemIn(menuItemAbout, 130)
-        animateItemIn(menuItemRestore, 195)
+        animateItemIn(menuItemTimer, 65)
+        animateItemIn(menuItemMedicine, 130)
+        animateItemIn(menuItemAbout, 195)
+        animateItemIn(menuItemRestore, 260)
         addBtn.animate().rotation(0f).setDuration(200).start()
     }
 
@@ -979,12 +1091,16 @@ class MainActivity : Activity() {
      * @param anchor 触发它的那颗按钮（面板贴着它下方、同宽展开）
      * @param items 可选项：每项 = 圆点颜色 + 文案
      * @param checked 当前选中第几项（-1 = 一项都没选中）
+     * @param directInputMax >0 时在面板顶部放一个数字输入框，可直接输入 1～该上限（v1.0.0.82）
+     * @param onDirectInput 直接输入合法数字后的回调，收到的是数字本身而不是列表角标
      * @param onPick 挑中第几项（角标）时回调，落库 / 重建列表 / 同步悬浮窗由调用方自己收尾
      */
     private fun showPickPopup(
         anchor: View,
         items: List<Pair<Int, String>>,
         checked: Int,
+        directInputMax: Int = 0,
+        onDirectInput: ((Int) -> Unit)? = null,
         onPick: (Int) -> Unit
     ) {
         dismissPickPopup()
@@ -997,9 +1113,17 @@ class MainActivity : Activity() {
         val dotW = (14 * d).toInt()
         val gap = (8 * d).toInt()
 
-        // 先量一遍最长的名字：面板宽度就按它算，别再窄到把字裁掉
+        // 先量一遍最长的名字：面板宽度就按它算，别再窄到把字裁掉。
+        // v1.0.0.81：数字可挑到 9999，项数上千时只抽样几项量宽，别造几千个 TextView 卡界面。
         var textW = 0
-        items.forEachIndexed { i, kv ->
+        val probeIdx = if (items.size <= 64) {
+            items.indices
+        } else {
+            (0 until 12) + checked.coerceIn(0, items.size - 1) + (items.size - 12 until items.size)
+        }
+        for (i in probeIdx) {
+            if (i < 0 || i >= items.size) continue
+            val kv = items[i]
             val probe = TextView(this).apply {
                 text = kv.second + if (i == checked) " ✓" else ""
                 textSize = 13f
@@ -1014,6 +1138,142 @@ class MainActivity : Activity() {
         val wantW = (textW + dotW + gap + rowPadH * 2 + (10 * d)).toInt()
         val maxW = (screenW - margin * 2).coerceAtLeast((96 * d).toInt())
         val w = minOf(maxOf(wantW, (anchor.width + (8 * d)).toInt()), maxW)
+        val maxH = (screenH * 0.5f).toInt().coerceAtLeast((160 * d).toInt())
+
+        // v1.0.0.82：数字下拉框顶部加「直接输入」——上千项不用一路滑，打完数字点「使用」即可。
+        // 只有计时器的数字框传 directInputMax > 0；模式 / 颜色 / 单位等下拉框完全不受影响。
+        val directHeader: View? = if (directInputMax > 0 && onDirectInput != null) {
+            val input = EditText(this).apply {
+                inputType = InputType.TYPE_CLASS_NUMBER
+                imeOptions = EditorInfo.IME_ACTION_DONE
+                hint = "直接输入 1～$directInputMax"
+                setHintTextColor(Color.parseColor("#88B9D6E8"))
+                setTextColor(0xFFEAF6FF.toInt())
+                textSize = 13f
+                isSingleLine = true
+                setBackgroundResource(R.drawable.glass_chip)
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val useBtn = Button(this).apply {
+                text = "使用"
+                textSize = 13f
+                setTextColor(Color.parseColor("#00FFFF"))
+                setBackgroundResource(R.drawable.glass_chip)
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginStart = dp(6) }
+                setOnClickListener {
+                    val n = input.text?.toString()?.trim()?.toIntOrNull()
+                    if (n == null || n < 1 || n > directInputMax) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "请输入 1～$directInputMax 之间的数字",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    } else {
+                        dismissPickPopup()
+                        onDirectInput(n)
+                    }
+                }
+            }
+            input.setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == EditorInfo.IME_ACTION_DONE || actionId == EditorInfo.IME_ACTION_UNSPECIFIED) {
+                    useBtn.performClick()
+                    true
+                } else false
+            }
+            LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(8), dp(8), dp(8), dp(4))
+                addView(input)
+                addView(useBtn)
+            }
+        } else null
+        val headerH = if (directHeader == null) 0 else {
+            directHeader.measure(
+                View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+            )
+            directHeader.measuredHeight
+        }
+        fun withHeader(content: View, fill: Boolean): View {
+            if (directHeader == null) return content
+            return LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundResource(R.drawable.glass_card_strong)
+                elevation = 8f
+                addView(directHeader, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ))
+                addView(content, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    if (fill) 0 else LinearLayout.LayoutParams.WRAP_CONTENT,
+                    if (fill) 1f else 0f
+                ))
+            }
+        }
+
+        // v1.0.0.81：项数多（例如「年」1～9999）时改 ListView，行 View 复用，
+        // 不会为几千项各建一行；样式、勾选标记、点击回调都与小列表一致。
+        if (items.size > 120) {
+            val labels = items.mapIndexed { i, kv -> kv.second + if (i == checked) " ✓" else "" }
+            val lv = ListView(this).apply {
+                // v1.0.0.82：有输入框时玻璃底由外层容器统一画，列表自己只负责滚动。
+                if (directHeader == null) {
+                    setBackgroundResource(R.drawable.glass_card_strong)
+                    elevation = 8f
+                }
+                divider = ColorDrawable(Color.parseColor("#22EAF6FF"))
+                dividerHeight = 1
+                adapter = object : ArrayAdapter<String>(this@MainActivity, 0, labels) {
+                    override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                        val row = convertView ?: LinearLayout(context).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            setPadding(rowPadH, rowPadV, rowPadH, rowPadV)
+                            addView(View(context).apply {
+                                layoutParams = LinearLayout.LayoutParams(dotW, dotW)
+                            })
+                            addView(TextView(context).apply {
+                                textSize = 13f
+                                setTextColor(0xFFEAF6FF.toInt())
+                                setSingleLine(true)
+                                layoutParams = LinearLayout.LayoutParams(
+                                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                                    LinearLayout.LayoutParams.WRAP_CONTENT
+                                )
+                            })
+                            tag = arrayOf(getChildAt(0), getChildAt(1))
+                        }
+                        @Suppress("UNCHECKED_CAST")
+                        val holder = row.tag as Array<View>
+                        holder[0].setBackgroundColor(items[position].first)
+                        (holder[1] as TextView).text = labels[position]
+                        return row
+                    }
+                }
+                setOnItemClickListener { _, _, position, _ ->
+                    dismissPickPopup()
+                    onPick(position)
+                }
+            }
+            // 打开时滚到当前选中值附近，例如默认 5 分钟就直接看到 5
+            lv.post { lv.setSelectionFromTop((checked - 2).coerceAtLeast(0), 0) }
+            val loc = IntArray(2)
+            anchor.getLocationOnScreen(loc)
+            val x = loc[0].coerceIn(margin, maxOf(margin, screenW - w - margin))
+            val popup = PopupWindow(withHeader(lv, true), w, maxH, true)
+            popup.isOutsideTouchable = true
+            popup.setOnDismissListener { if (pickPopup === popup) pickPopup = null }
+            popup.showAsDropDown(anchor, x - loc[0], (2 * d).toInt())
+            pickPopup = popup
+            return
+        }
 
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1055,20 +1315,41 @@ class MainActivity : Activity() {
             View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
         )
-        val panelH = panel.measuredHeight
+        val rawH = panel.measuredHeight
+        // v1.0.0.80：项数多时给面板加滚动，最高约半屏，别把整屏都盖住。
+        // v1.0.0.82：顶部多了输入框，列表可用高度要扣掉输入框那一截。
+        val usableH = maxH - headerH
+        val content: View
+        val panelH: Int
+        val needScroll = rawH > usableH
+        if (needScroll) {
+            panel.setBackgroundResource(0)
+            val sv = ScrollView(this).apply {
+                setBackgroundResource(R.drawable.glass_card_strong)
+                elevation = 8f
+                addView(panel, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ))
+            }
+            content = sv
+            panelH = maxH
+        } else {
+            content = panel
+            panelH = rawH + headerH
+        }
 
+        // v1.0.0.80：改用 showAsDropDown 贴着触发按钮弹，间距只有 2dp。
+        // 之前用 showAtLocation(NO_GRAVITY) 传屏幕坐标，在对话框这类子窗口里
+        // 坐标基准会偏一大截，年/月/日那层面板就飘到按钮下方很远的地方。
+        // showAsDropDown 用锚点自己的窗口坐标，还会自动在下方放不下时翻到上方。
         val loc = IntArray(2)
         anchor.getLocationOnScreen(loc)
         val x = loc[0].coerceIn(margin, maxOf(margin, screenW - w - margin))
-        val below = loc[1] + anchor.height + (4 * d).toInt()
-        val above = loc[1] - panelH - (4 * d).toInt()
-        // 下面放不下就翻到按钮上方（上面也放不下就还是往下弹，宁可截一点也别弹到屏幕外）
-        val y = if (below + panelH > screenH - margin && above > margin) above else below
-
-        val popup = PopupWindow(panel, w, panelH, true)
+        val popup = PopupWindow(withHeader(content, needScroll), w, panelH, true)
         popup.isOutsideTouchable = true
         popup.setOnDismissListener { if (pickPopup === popup) pickPopup = null }
-        popup.showAtLocation(anchor.rootView, Gravity.NO_GRAVITY, x, y)
+        popup.showAsDropDown(anchor, x - loc[0], (2 * d).toInt())
         pickPopup = popup
     }
 
@@ -1088,6 +1369,8 @@ class MainActivity : Activity() {
     private fun reapCompletedMissions() {
         val removed = CountdownStore.reapCompletedMissions(this, data)
         if (removed.isEmpty()) return
+        // v199：11/22 两档归零被删后，顺手收掉那条「每 X 提醒一次」的闹钟
+        PickupReminder.sync(this, force = true)
         for (c in removed) pendingMissionTitles.add(c.title)
         rebuildList()
         syncService()
@@ -1130,6 +1413,118 @@ class MainActivity : Activity() {
         CountdownStore.save(this, data)
         rebuildList()
         syncService()
+    }
+
+    /**
+     * v1.0.0.88：卡片「联网」按钮 —— 从网络把新素材下载到私有目录替换内置片段。
+     * 进度实时刷在卡片上，点那行可在「已下载 / 总量」和百分比之间切换。
+     */
+    fun onVideoNetwork(row: CountdownRow) {
+        if (VideoLibraryUpdater.isBusy()) {
+            Toast.makeText(this, "视频素材正在更新中，请稍候", Toast.LENGTH_SHORT).show()
+            return
+        }
+        updatingRow = row
+        row.updatePercent = false
+        row.updateTv.setOnClickListener {
+            row.updatePercent = !row.updatePercent
+            row.renderUpdateProgress()
+        }
+        row.showUpdateProgress(0L, 0L, 1, TimerVideoClips.CLIPS.size)
+        var lastPost = 0L
+        var lastIndex = 0
+        VideoLibraryUpdater.update(this,
+            onProgress = { done, total, index, count ->
+                // 64KB 一回调太密，限到 ~80ms 一刷；换段时立刻刷，进度仍看得见实时变化
+                val now = System.currentTimeMillis()
+                if (index != lastIndex || now - lastPost >= 80L) {
+                    lastIndex = index
+                    lastPost = now
+                    tickHandler.post { updatingRow?.showUpdateProgress(done, total, index, count) }
+                }
+            },
+            onDone = { ok, message ->
+                tickHandler.post {
+                    val r = updatingRow
+                    if (r != null) {
+                        r.updateTv.visibility = View.VISIBLE
+                        r.updateTv.text = message
+                    }
+                    Toast.makeText(this@MainActivity, message, Toast.LENGTH_SHORT).show()
+                    tickHandler.postDelayed({
+                        r?.updateTv?.visibility = View.GONE
+                        if (updatingRow === r) updatingRow = null
+                    }, 4000L)
+                }
+            }
+        )
+    }
+
+    /**
+     * 计时器卡片按钮行点「视频」——随机相声 / 小品播到计时器结束为止（v1.0.0.89）。
+     * 播放页从 APK 内置 / 联网更新过的 24 小时素材池里随机挑，不够长自动接下一段；
+     * 字幕按真实语音逐字高亮；中途退出后回来可选继续播放或重新挑一段。
+     */
+    fun onVideo(c: Countdown) {
+        if (c.targetTime <= System.currentTimeMillis()) {
+            Toast.makeText(this, "计时器已经到点了", Toast.LENGTH_SHORT).show()
+            return
+        }
+        fun launch(resume: Boolean) {
+            if (!resume) {
+                // 记下刚看过的那段，播放页挑新视频时优先避开它
+                VideoTimerActivity.savedState(this, c.id)?.optString("url")?.let {
+                    VideoTimerActivity.markLast(this, c.id, it)
+                }
+                VideoTimerActivity.clearSaved(this, c.id)
+            }
+            val intent = Intent(this, VideoTimerActivity::class.java).apply {
+                putExtra(VideoTimerActivity.EXTRA_TITLE, c.title)
+                putExtra(VideoTimerActivity.EXTRA_END_AT, c.targetTime)
+                putExtra(VideoTimerActivity.EXTRA_ID, c.id)
+                putExtra(VideoTimerActivity.EXTRA_RESUME, resume)
+            }
+            startActivity(intent)
+        }
+        // v1.0.0.86：上次中途退出 / 关闭过就先问一句，别一声不响从头重播。
+        // v1.0.0.89：续播有效性重新按计时器结束时刻判断，不再用固定 24 小时会话。
+        val saved = VideoTimerActivity.savedState(this, c.id)
+        if (saved != null && saved.optLong("pos", 0L) > 0L && c.targetTime > System.currentTimeMillis()) {
+            showResumeVideoDialog(::launch)
+        } else {
+            launch(false)
+        }
+    }
+
+    /** 与「确定 / 取消」同款玻璃提示框：继续上次进度 or 重新播放新视频。 */
+    private fun showResumeVideoDialog(launch: (Boolean) -> Unit) {
+        var dialog: AlertDialog? = null
+        val card = UpdateManager.buildStyledCard(
+            activity = this,
+            title = "继续播放视频？",
+            positiveText = "继续播放",
+            negativeText = "播放新视频",
+            onPositive = { dialog?.dismiss(); launch(true) },
+            onNegative = { dialog?.dismiss(); launch(false) },
+            content = { host ->
+                host.addView(TextView(this).apply {
+                    text = "这个计时器的视频上次没播完。\n\n" +
+                            "· 继续播放：从上次退出 / 关闭的位置接着看\n" +
+                            "· 播放新视频：重新随机挑一段，从头播放"
+                    setTextColor(Color.parseColor("#FFE4EEFF"))
+                    textSize = 14f
+                    setLineSpacing(0f, 1.45f)
+                    setPadding(dp(4), dp(6), dp(4), dp(6))
+                })
+            }
+        )
+        dialog = AlertDialog.Builder(this).setView(card.root).setCancelable(false).create()
+        dialog?.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        dialog?.show()
+        dialog?.window?.setLayout(
+            (resources.displayMetrics.widthPixels * 0.92).toInt(),
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
     }
 
     /** 列表上点「显示模式」：弹出下拉框，在该条目可用的模式里直接挑一个（v156 起不再循环点）。 */
@@ -1402,6 +1797,207 @@ class MainActivity : Activity() {
         }
 
     /**
+     * v1.0.0.79：加号菜单里的「计时器」。
+     * v1.0.0.80：数字从手输改成点开玻璃下拉框挑，单位下拉框紧贴按钮。
+     * v1.0.0.81：数字范围跟着单位走 —— 年 1～9999 / 月 1～12 / 日 1～31 / 时·分·秒 1～60。
+     * v1.0.0.82：数字下拉框顶部可直接输入数字（同样受当前单位范围约束），不必在长列表里滑。
+     *
+     * 弹同款玻璃确认框：下拉框挑数字或直接输入 + 下拉框挑 年 / 月 / 日 / 时 / 分 / 秒，
+     * 下方实时预览「现在 + 这个时长」的精确结束时刻；点「确定」就按这个目标时刻
+     * 新建一条普通倒计时（颜色 / 模式 / 动画 / 悬浮窗 / 提示音与其它倒计时完全一致），
+     * 点「取消」什么也不做。计时器目标精确到秒，不会被普通倒计时的「对齐整分」改写。
+     */
+    private fun showTimerDialog() {
+        val units = arrayOf("年", "月", "日", "时", "分", "秒")
+        // v1.0.0.81：每个单位能挑的数字上限
+        fun amountMaxFor(unit: Int): Int = when (unit) {
+            0 -> 9999 // 年
+            1 -> 12   // 月
+            2 -> 31   // 日
+            else -> 60 // 时 / 分 / 秒
+        }
+
+        // v1.0.0.81：每个单位能挑的数字范围（1～上限）
+        fun amountOptionsFor(unit: Int): List<Int> = (1..amountMaxFor(unit)).toList()
+        val calendarFields = intArrayOf(
+            Calendar.YEAR, Calendar.MONTH, Calendar.DAY_OF_MONTH,
+            Calendar.HOUR_OF_DAY, Calendar.MINUTE, Calendar.SECOND
+        )
+        val fmt = SimpleDateFormat("yyyy年MM月dd日 HH:mm:ss", Locale.getDefault())
+        var unitIndex = 4 // 默认「分钟」
+        var amount = 5    // 默认 5
+        var timerDialogRef: AlertDialog? = null
+
+        val amountBtn = TextView(this)
+        val previewTv = TextView(this)
+        val unitBtn = TextView(this)
+
+        fun amountValue(): Int = amount
+
+        fun targetOf(amount: Int, now: Long): Long {
+            val cal = Calendar.getInstance()
+            cal.timeInMillis = now
+            cal.add(calendarFields[unitIndex], amount)
+            return cal.timeInMillis
+        }
+
+        fun refreshPreview() {
+            val value = amountValue()
+            val ok = value > 0
+            timerDialogRef?.findViewById<Button>(R.id.dialogPositive)?.isEnabled = ok
+            if (!ok) {
+                previewTv.text = "请选择一个计时时长"
+                previewTv.setTextColor(Color.parseColor("#FFC6D5EF"))
+                return
+            }
+            val target = targetOf(value, System.currentTimeMillis())
+            previewTv.text =
+                "将在 ${fmt.format(java.util.Date(target))} 结束\n" +
+                        "（从现在起 ${value}${units[unitIndex]}后，精确到秒）"
+            previewTv.setTextColor(Color.parseColor("#FFEAF6FF"))
+        }
+
+        fun applyAmountLabel() {
+            amountBtn.text = "$amount ▾"
+        }
+
+        fun applyUnitLabel() {
+            unitBtn.text = "${units[unitIndex]} ▾"
+        }
+
+        applyAmountLabel()
+        amountBtn.apply {
+            textSize = 15f
+            gravity = Gravity.CENTER
+            minimumWidth = dp(72)
+            setTextColor(Color.parseColor("#FFEAF6FF"))
+            setBackgroundResource(R.drawable.glass_chip)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setOnClickListener {
+                val options = amountOptionsFor(unitIndex)
+                val items = options.map { 0xFF00FFFF.toInt() to it.toString() }
+                showPickPopup(
+                    anchor = this,
+                    items = items,
+                    checked = (amount - 1).coerceIn(0, options.lastIndex),
+                    onPick = { picked ->
+                        amount = options[picked]
+                        applyAmountLabel()
+                        refreshPreview()
+                    },
+                    directInputMax = amountMaxFor(unitIndex),
+                    onDirectInput = { n ->
+                        amount = n
+                        applyAmountLabel()
+                        refreshPreview()
+                    }
+                )
+            }
+        }
+        applyUnitLabel()
+        unitBtn.apply {
+            textSize = 15f
+            gravity = Gravity.CENTER
+            minimumWidth = dp(78)
+            setTextColor(Color.parseColor("#FFEAF6FF"))
+            setBackgroundResource(R.drawable.glass_chip)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setOnClickListener {
+                val items = units.mapIndexed { i, u -> 0xFF00FFFF.toInt() to u }
+                showPickPopup(this, items, unitIndex) { picked ->
+                    unitIndex = picked
+                    // 换单位后把数字收敛到新范围（例如 5 分钟切到「月」仍然是 5 月）；
+                    // 原来的数字超出新范围时取新范围最大值，避免出现「99 月」这种挑不到的值。
+                    amount = amount.coerceIn(1, amountMaxFor(unitIndex))
+                    applyAmountLabel()
+                    applyUnitLabel()
+                    refreshPreview()
+                }
+            }
+        }
+        previewTv.apply {
+            textSize = 14f
+            setLineSpacing(2f, 1.25f)
+            setShadowLayer(2f, 0f, 1f, Color.parseColor("#CC000000"))
+            setPadding(dp(4), dp(10), dp(4), dp(2))
+        }
+
+        val handler = Handler(Looper.getMainLooper())
+        val previewTick = object : Runnable {
+            override fun run() {
+                if (timerDialogRef?.isShowing == true) {
+                    refreshPreview()
+                    handler.postDelayed(this, 1000L)
+                }
+            }
+        }
+
+        timerDialogRef = UpdateManager.showStyledDialog(
+            activity = this,
+            title = "添加计时器",
+            positiveText = "确定",
+            negativeText = "取消",
+            onPositive = {
+                val value = amountValue()
+                if (value <= 0) {
+                    Toast.makeText(this, "请先选择一个计时时长", Toast.LENGTH_SHORT).show()
+                    return@showStyledDialog
+                }
+                val now = System.currentTimeMillis()
+                val target = targetOf(value, now)
+                val durationLabel = "$value${units[unitIndex]}"
+                val endText = fmt.format(java.util.Date(target))
+                var title = "计时器 · $durationLabel"
+                var seq = 2
+                while (data.any { it.title == title }) {
+                    title = "计时器 · $durationLabel ($seq)"
+                    seq++
+                }
+                val timer = Countdown(
+                    title = title,
+                    targetTime = target,
+                    displayMode = CountdownFormatter.MODE_STANDARD,
+                    remark = "将于 $endText 结束（$durationLabel 后）",
+                    isVisible = true,
+                    soundEnabled = true,
+                    timerDurationMillis = target - now
+                )
+                data.add(0, timer)
+                CountdownStore.save(this, data)
+                rebuildList()
+                syncService(true)
+                Toast.makeText(this, "计时器已开始：$durationLabel，到 $endText 结束", Toast.LENGTH_SHORT)
+                    .show()
+            }
+        ) { host ->
+            host.addView(TextView(this).apply {
+                text = "计时时长"
+                setTextColor(Color.parseColor("#00FFFF"))
+                textSize = 15f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+            })
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(10), 0, dp(2))
+                addView(amountBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                addView(unitBtn, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginStart = dp(8) })
+            }
+            host.addView(row)
+            host.addView(previewTv)
+            refreshPreview()
+        }
+        timerDialogRef?.setOnDismissListener {
+            dismissPickPopup()
+            handler.removeCallbacks(previewTick)
+        }
+        handler.postDelayed(previewTick, 1000L)
+    }
+
+    /**
      * 弹出「恢复内置倒计时」对话框（点加号菜单里的「恢复内置」）。
      *
      * 注意：这里不能用原生 AlertDialog 的 setMessage(...) + setMultiChoiceItems(...) ——
@@ -1425,7 +2021,7 @@ class MainActivity : Activity() {
             }
             AlertDialog.Builder(this)
                 .setTitle("小内置都在")
-                .setMessage("内置小倒计时都乖乖在列表里啦。\n想让它们回到出厂顺序（每分钟 → 每5/10分钟 → 每半小时 → 每小时 → 当日 → 每周 → 当月 → GTA6 → 双11 → 双12 → 今年）就点「主界面默认排序」。")
+                .setMessage("内置小倒计时都乖乖在列表里啦。\n想让它们回到出厂顺序（每分钟 → 每5/10分钟 → 每半小时 → 每小时 → 当日 → 每周 → 当月 → 11/22零点 → 11/22下午1点半 → 双12 → 今年）就点「主界面默认排序」。")
                 .setPositiveButton("主界面默认排序") { _, _ -> restoreDefaultOrder() }
                 .setNegativeButton("先留着", null)
                 .show()
@@ -1555,7 +2151,7 @@ class MainActivity : Activity() {
             setOnClickListener { onClick() }
         }
 
-    private val sdf = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
+    // v197：目标时间统一走 TargetTimeText.full()，日期时间 + 星期几一处算好，列表 / 悬浮窗 / 编辑页共用。
 
     // ---------------- 内置倒计时的默认排序 / 自定义排序 ----------------
 
@@ -1589,17 +2185,34 @@ class MainActivity : Activity() {
         val custom = customBuiltInOrder()
         for (t in custom) if (t in defaultBuiltInOrder && t !in m) m.add(t)
         for (t in defaultBuiltInOrder) if (t !in m) m.add(t)
-        // 本轮新加的「双11 / 双12」出厂排在 GTA6 后面：老设备存过自定义排序、
-        // 还没轮到它俩时，别让上面那句「补齐」把它俩甩到队尾 —— 按出厂位置插回 GTA6 后面。
-        // 用户一旦拖过（saveCustomBuiltInOrder 会把在列表里的内置项全记下），
-        // 它俩就进了 custom，这里不再插手，自定义顺序照旧生效。
-        if (custom.isNotEmpty() && BuiltIn.DOUBLE_11 !in custom && BuiltIn.DOUBLE_12 !in custom) {
-            if (m.indexOf(BuiltIn.GTA6) >= 0) {
-                m.remove(BuiltIn.DOUBLE_11)
-                m.remove(BuiltIn.DOUBLE_12)
-                val at = m.indexOf(BuiltIn.GTA6)
-                m.add(at + 1, BuiltIn.DOUBLE_11)
-                m.add(at + 2, BuiltIn.DOUBLE_12)
+        // v1.0.0.65：GTA6 / 双11 已下线，出厂顺序改为「当月 → 11/22 零点 → 11/22 下午1点半 → 双12 → 今年」。
+        // 老设备存过自定义排序、还没轮到这些档时，别让上面那句「补齐」把它们甩到队尾 ——
+        // 按出厂位置插回「当月」后面。用户一旦拖过，它们就进了 custom，这里不再插手。
+        if (custom.isNotEmpty() && m.indexOf(BuiltIn.MONTH) >= 0) {
+            val wantAfterMonth = listOf(
+                BuiltIn.NOV22, BuiltIn.NOV22_1330, BuiltIn.DOUBLE_12, BuiltIn.YEAR
+            )
+            val move = wantAfterMonth.filter { it !in custom && it in m }
+            if (move.isNotEmpty()) {
+                for (t in move) m.remove(t)
+                var at = m.indexOf(BuiltIn.MONTH) + 1
+                for (t in move) {
+                    m.add(at, t)
+                    at++
+                }
+            }
+        }
+        // v1.0.0.70（210）：存过自定义排序的老设备，除夕 / 春节 + 48 节气会被「补齐」甩到队尾；
+        // 把它们按出厂顺序整体插到「今年倒计时」后面，与新装 / 升级看到的顺序一致。
+        if (custom.isNotEmpty()) {
+            val tail = m.filter { BuiltIn.isJieqi(it) || BuiltIn.isLunarNewYear(it) }
+                // v1.0.0.70：除夕 / 春节初一必须紧跟「今年」、排在小寒前，不受老设备自定义排序影响
+                .sortedBy { defaultBuiltInOrder.indexOf(it) }
+            val yearAt = m.indexOf(BuiltIn.YEAR)
+            if (tail.isNotEmpty() && yearAt >= 0 && tail.first() != m.getOrNull(yearAt + 1)) {
+                m.removeAll(tail)
+                var at = m.indexOf(BuiltIn.YEAR) + 1
+                for (t in tail) { m.add(at, t); at++ }
             }
         }
         return m
@@ -1645,7 +2258,7 @@ class MainActivity : Activity() {
         Toast.makeText(
             this,
             if (isDefault)
-                "小内置已经回到出厂顺序（每分钟开头，今年收尾）"
+                "小内置已经回到出厂顺序（每分钟开头，今年后接除夕 / 春节，再接节气）"
             else
                 "小内置现在是：\n$names",
             Toast.LENGTH_LONG
@@ -1775,12 +2388,21 @@ class MainActivity : Activity() {
         lateinit var timeLast: TextView   // 最后一位数字 —— 跳秒动画只作用在它身上
         lateinit var timeTail: TextView   // 最后一位数字之后的单位字样（如「秒」）
         lateinit var remarkTv: TextView
+        lateinit var pickupStateTv: TextView // v201：仅 11/22 零点档显示的周期提醒状态行
         lateinit var showBtn: Button
         lateinit var modeBtn: Button
         lateinit var animBtn: Button
         lateinit var colorBtn: Button
         lateinit var editBtn: Button
         lateinit var deleteBtn: Button
+        lateinit var videoBtn: Button   // v1.0.0.85：计时器专属的「视频」按钮（动画 / 颜色按钮旁）
+        lateinit var netBtn: Button     // v1.0.0.88：视频按钮旁的「联网」更新素材按钮
+        lateinit var updateTv: TextView // v1.0.0.88：更新进度行，点它切百分比
+        var updatePercent = false
+        private var lastDone = 0L
+        private var lastTotal = 0L
+        private var lastIndex = 0
+        private var lastCount = 0
         lateinit var soundLabelBtn: Button // 按钮行上的「提示音名称」（只有自定义倒计时才亮）
         lateinit var pauseBtn: Button      // v177：华都云境悦府购买正计时的「暂停 / 开始」按钮
         lateinit var checkBox: CheckBox // 多选删除用的勾选框（平时藏着）
@@ -1835,6 +2457,7 @@ class MainActivity : Activity() {
             timeLast = v.findViewById(R.id.itemTimeLast)
             timeTail = v.findViewById(R.id.itemTimeTail)
             remarkTv = v.findViewById(R.id.itemRemark)
+            pickupStateTv = v.findViewById(R.id.itemPickupState)
             showBtn = v.findViewById(R.id.itemShow)
             modeBtn = v.findViewById(R.id.itemMode)
             animBtn = v.findViewById(R.id.itemAnim)
@@ -1843,6 +2466,9 @@ class MainActivity : Activity() {
             pauseBtn = v.findViewById(R.id.itemPause)
             editBtn = v.findViewById(R.id.itemEdit)
             deleteBtn = v.findViewById(R.id.itemDelete)
+            videoBtn = v.findViewById(R.id.itemVideo)
+            netBtn = v.findViewById(R.id.itemNet)
+            updateTv = v.findViewById(R.id.itemVideoUpdate)
 
             bound = c
             boundId = c.id
@@ -1856,6 +2482,17 @@ class MainActivity : Activity() {
             if (modeBtn.visibility == View.VISIBLE) {
                 modeBtn.text = CountdownFormatter.modeName(c.displayMode, c.builtIn)
             }
+            // v1.0.0.85：只有计时器（timerDurationMillis>0）才给「视频」按钮，
+            // 它和动画 / 颜色并排，风格与其他玻璃 chip 按钮一致；普通 / 内置倒计时不显示。
+            val isTimer = c.timerDurationMillis > 0L
+            videoBtn.visibility = if (isTimer) View.VISIBLE else View.GONE
+            netBtn.visibility = if (isTimer) View.VISIBLE else View.GONE
+            // v1.0.0.88：卡片重建时收起上一轮的更新进度，别把旧进度带到别的计时器上
+            updatePercent = false
+            lastDone = 0L
+            lastTotal = 0L
+            updateTv.visibility = View.GONE
+
             // 多选删除的勾选框：平时藏着，进了多选才每行都亮出来
             checkBox = v.findViewById(R.id.itemCheck)
             checkBox.visibility = if (this@MainActivity.multiSelectOn) View.VISIBLE else View.GONE
@@ -1884,6 +2521,8 @@ class MainActivity : Activity() {
             soundLabelBtn.setOnClickListener { bound?.let { this@MainActivity.onSound(it) } }
             // 把「这一行」一起交给下面两个动作：提示框被取消（或点「先不了」）时，
             // 这一行要自己滑回原位，别一直敞着操作层留在那儿。
+            videoBtn.setOnClickListener { bound?.let { this@MainActivity.onVideo(it) } }
+            netBtn.setOnClickListener { this@MainActivity.onVideoNetwork(this@CountdownRow) }
             editBtn.setOnClickListener { bound?.let { this@MainActivity.onEdit(it, this@CountdownRow) } }
             deleteBtn.setOnClickListener { bound?.let { this@MainActivity.onDelete(it, this@CountdownRow) } }
             // v177：华都云境悦府购买正计时的「暂停 / 开始」（玻璃质感，与 GTA6 展开悬浮窗同一路数）
@@ -1908,6 +2547,29 @@ class MainActivity : Activity() {
             applyReveal(0f)
             // 布局完成后获取“露出门宽度”（取操作层宽度，右滑即露出编辑/删除按钮）
             post { actionsWidth = actions.measuredWidth }
+        }
+
+        /** v1.0.0.88：把联网下载的累计进度写到卡片上（调用方已切到 UI 线程）。 */
+        fun showUpdateProgress(done: Long, total: Long, index: Int, count: Int) {
+            lastDone = done
+            lastTotal = total
+            lastIndex = index
+            lastCount = count
+            if (!::updateTv.isInitialized) return
+            updateTv.visibility = View.VISIBLE
+            renderUpdateProgress()
+        }
+
+        /** 点进度行切换「已下载 / 总量」与百分比两种实时显示。 */
+        fun renderUpdateProgress() {
+            if (!::updateTv.isInitialized) return
+            val pct = if (lastTotal > 0L) ((lastDone * 100L) / lastTotal).coerceIn(0L, 100L) else 0L
+            updateTv.text = if (updatePercent) {
+                "更新素材 ${pct}% · 第${lastIndex}/${lastCount}段 · 点此切进度"
+            } else {
+                val mb = { v: Long -> String.format(Locale.CHINA, "%.1fMB", v / 1048576f) }
+                "更新素材 ${mb(lastDone)} / ${mb(lastTotal)} · 第${lastIndex}/${lastCount}段 · 点此切百分比"
+            }
         }
 
         private var velX = 0f
@@ -2089,7 +2751,7 @@ class MainActivity : Activity() {
             c.refreshBuiltInTarget() // 内置项先对齐目标时间，保证「目标:」行显示的是当前周期
             titleTv.text = c.title
             titleTv.setTextColor(c.customColorArgb)
-            subTv.text = "目标： " + sdf.format(Date(c.targetTime)) +
+            subTv.text = "目标： " + TargetTimeText.full(c.targetTime) +
                     " | " + CountdownFormatter.modeName(c.displayMode, c.builtIn)
             lastTimeText = c.remainingText(now)
             applyTimeText(lastTimeText, c.customColorArgb)
@@ -2098,6 +2760,7 @@ class MainActivity : Activity() {
             AnimStyle.reset(timeLast, c.customColorArgb)
             // 备注：内置项用随目标时间同步变化的实时备注（跨整点 / 跨天立刻跟着变）
             refreshRemark()
+            refreshPickupState()
             showBtn.text = if (c.isVisible) "收起悬浮窗" else "展开悬浮窗"
             // 动画效果名称显示在「显示 / 显示模式」按钮之后
             animBtn.text = AnimStyle.name(c.animStyle)
@@ -2114,6 +2777,23 @@ class MainActivity : Activity() {
             } else {
                 pauseBtn.visibility = View.GONE
             }
+        }
+
+        /** v201：仅 11/22 零点档动态显示「每 X 提醒一次」的开关 / 间隔 / 下次提醒时间。 */
+        private fun refreshPickupState() {
+            val c = bound ?: return
+            val tv = pickupStateTv
+            if (c.builtIn != BuiltIn.NOV22) {
+                if (tv.visibility != View.GONE) tv.visibility = View.GONE
+                return
+            }
+            val s = try {
+                PickupReminder.statusText(context)
+            } catch (t: Throwable) {
+                "周期提醒：状态读取中"
+            }
+            if (tv.text.toString() != s) tv.text = s
+            if (tv.visibility != View.VISIBLE) tv.visibility = View.VISIBLE
         }
 
         /** 刷新备注行：内置项显示随目标时间同步变化的实时备注，其它项沿用原备注。 */
@@ -2137,6 +2817,7 @@ class MainActivity : Activity() {
         /** 仅刷新时间文本（不重建视图，保留滑动/拖动状态）；now 由调用方统一给定。 */
         fun refreshTime(now: Long = AlignedClock.now()) {
             val c = bound ?: return
+            refreshPickupState() // v201：状态行每秒跟着「下次提醒时间」走，开关一改立刻可见
             val text = c.remainingText(now)
             if (text == lastTimeText) return
             lastTimeText = text
