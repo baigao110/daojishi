@@ -46,10 +46,7 @@ object CountdownStore {
     fun parse(o: JSONObject): Countdown {
         val rawTarget = o.optLong("targetTime", 0L)
         val builtIn = o.optInt("builtIn", BuiltIn.NONE)
-        // v1.0.0.79：计时器的目标时刻是自己按「现在 + 时长」算出来的，精确到秒，
-        // 不能被普通倒计时那套「对齐整分」改写，否则选 5 分钟会变成 4 分 38 秒。
-        val timerDuration = o.optLong("timerDurationMillis", 0L)
-        val target = if (rawTarget > 0 && builtIn == BuiltIn.NONE && timerDuration <= 0L) {
+        val target = if (rawTarget > 0 && builtIn == BuiltIn.NONE) {
             alignToMinute(rawTarget)
         } else rawTarget
         return Countdown(
@@ -63,7 +60,7 @@ object CountdownStore {
                 // 老数据绕机器一电平级成 6，显示、下拉框选中项、悬浮窗标题三者一致。
                 // 按类型已收掉的那些模式（当日倒计时的「天时分秒 / 天时分」、每小时与每半小时的
                 // 「小时模式 / 天时分秒 / 天时分」等）对旧数据一样生效，不在可选列表里就退回标准模式
-                val upgraded = if (m == CountdownFormatter.MODE_STANDARD && builtIn in intArrayOf(BuiltIn.MONTH, BuiltIn.HUADU, BuiltIn.GTA6, BuiltIn.NOV22, BuiltIn.NOV22_1330, BuiltIn.DOUBLE_12, BuiltIn.HUADU_20, BuiltIn.HUADU_21, BuiltIn.HUADU_28, BuiltIn.HUADU_15, BuiltIn.HUADU_16, BuiltIn.HUADU_17, BuiltIn.HUADU_18, BuiltIn.HUADU_19, BuiltIn.HUADU_12, BuiltIn.HUADU_13, BuiltIn.HUADU_14)) {
+                val upgraded = if (m == CountdownFormatter.MODE_STANDARD && builtIn in intArrayOf(BuiltIn.MONTH, BuiltIn.HUADU, BuiltIn.GTA6, BuiltIn.HUADU_20, BuiltIn.HUADU_21, BuiltIn.HUADU_28, BuiltIn.HUADU_15, BuiltIn.HUADU_16, BuiltIn.HUADU_17, BuiltIn.HUADU_18, BuiltIn.HUADU_19, BuiltIn.HUADU_12, BuiltIn.HUADU_13, BuiltIn.HUADU_14)) {
                     CountdownFormatter.MODE_DAY_HMS
                 } else m
                 if (upgraded in CountdownFormatter.availableModes(builtIn)) upgraded
@@ -91,7 +88,6 @@ object CountdownStore {
             // v177：华都云境悦府购买正计时的「暂停 / 开始」状态
             paused = o.optBoolean("paused", false),
             pausedAt = o.optLong("pausedAt", 0L),
-            timerDurationMillis = timerDuration,
         )
     }
 
@@ -120,7 +116,6 @@ object CountdownStore {
         o.put("soundEnabled", c.soundEnabled)
         o.put("paused", c.paused)
         o.put("pausedAt", c.pausedAt)
-        o.put("timerDurationMillis", c.timerDurationMillis)
         return o
     }
 
@@ -150,10 +145,8 @@ object CountdownStore {
     }
 
     /**
-     * 收割所有已归零的「华都云境悦府12~20日、21日星期三、28日星期三倒计时」、
-     * v199 的「11月22日零点 / 下午1点半倒计时」，以及 v203 起改为固定目标的「双12倒计时」：
-     * 从列表里移除、记下已完成使命、落盘，返回被删掉的条目（供弹提示框）。
-     * 幂等：已删过的不会再进列表，故重复调用安全；记下使命后内置补齐与「恢复内置」都不会再生成。
+     * 收割所有已归零的「华都云境悦府12~20日、21日星期三、28日星期三倒计时」：从列表里移除、记下已完成使命、
+     * 落盘，返回被删掉的条目（供弹提示框）。幂等：已删过的不会再进列表，故重复调用安全。
      */
     fun reapCompletedMissions(context: Context, list: MutableList<Countdown>): List<Countdown> {
         val now = System.currentTimeMillis()
@@ -165,9 +158,7 @@ object CountdownStore {
             if (b != BuiltIn.HUADU_12 && b != BuiltIn.HUADU_13 && b != BuiltIn.HUADU_14 &&
                 b != BuiltIn.HUADU_15 && b != BuiltIn.HUADU_16 && b != BuiltIn.HUADU_17 &&
                 b != BuiltIn.HUADU_18 && b != BuiltIn.HUADU_19 && b != BuiltIn.HUADU_20 &&
-                b != BuiltIn.HUADU_21 && b != BuiltIn.HUADU_28 &&
-                b != BuiltIn.NOV22 && b != BuiltIn.NOV22_1330 &&
-                b != BuiltIn.DOUBLE_12) continue  // v203：双12 归零即删、不可找回
+                b != BuiltIn.HUADU_21 && b != BuiltIn.HUADU_28) continue
             val t = BuiltIn.fixedTargetMillis(b) ?: continue
             if (now >= t) {
                 markMissionDone(context, b)
