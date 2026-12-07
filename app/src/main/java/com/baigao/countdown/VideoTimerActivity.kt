@@ -2,7 +2,6 @@ package com.baigao.countdown
 
 import android.app.Activity
 import android.content.Context
-import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.os.Bundle
 import android.os.Handler
@@ -51,9 +50,10 @@ object TimerVideoClips {
 
 /**
  * 卡片上的「联网」按钮走这里更新视频素材。
- * v1.0.0.91：整轮更新加固，专治「更新中途闪退 + 换出来不是完整版」——
- * 1. 4 段先下载到 .download 临时文件，严格校验 HEAD 长度，并用 MediaMetadataRetriever
- *    读出真实时长（必须 >= 2 分钟，内置 40 秒片段进不来），保证换上的是完整版；
+ * v1.0.0.92：整轮更新加固，专治「更新中途闪退 + 换出来不是完整版」——
+ * 1. 4 段先下载到 .download 临时文件，按字节长度判定完整版（>= 4MB 且与 HEAD 长度一致，
+ *    内置 40 秒片段约 1.3MB 进不来）。v1.0.0.91 曾用 MediaMetadataRetriever 读时长，
+ *    部分机型 native 解码器会崩，这一版去掉，只用纯文件校验，不碰系统解码器；
  * 2. 全部通过后才用同目录 rename 原子换名（旧文件先退到 .bak），不再逐字节 copyTo，
  *    进程被杀 / 断电也不会留下半截正式文件；任何一步失败都把 .bak 原样换回来；
  * 3. 回调统一切主线程并节流，整个后台任务 catch Throwable，任何异常都不会把 App 带崩；
@@ -86,20 +86,6 @@ object VideoLibraryUpdater {
             if (n.endsWith(".download") || n.endsWith(".new")) {
                 try { f.delete() } catch (_: Exception) {}
             }
-        }
-    }
-
-    /** 用系统解码器读真实时长；读不出来返回 0，交给调用方按长度兜底。 */
-    private fun durationMs(file: File): Long {
-        val r = MediaMetadataRetriever()
-        return try {
-            r.setDataSource(file.absolutePath)
-            (r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION) ?: "0")
-                .toLongOrNull() ?: 0L
-        } catch (_: Throwable) {
-            0L
-        } finally {
-            try { r.release() } catch (_: Throwable) {}
         }
     }
 
@@ -165,37 +151,42 @@ object VideoLibraryUpdater {
                 for (i in clips.indices) {
                     val tmp = File(dir, clips[i].asset + ".download")
                     temps[i] = tmp
-                    if (tmp.exists()) tmp.delete()
-                    try {
-                        val conn = URL(urls[i]).openConnection() as HttpURLConnection
-                        conn.connectTimeout = 20000
-                        conn.readTimeout = 25000
-                        conn.setRequestProperty("User-Agent", "Mozilla/5.0")
-                        conn.inputStream.use { input ->
-                            FileOutputStream(tmp).use { out ->
-                                val buf = ByteArray(256 * 1024)
-                                while (true) {
-                                    val n = input.read(buf)
-                                    if (n < 0) break
-                                    out.write(buf, 0, n)
-                                    done += n
-                                    report(i + 1, false)
+                    val before = done
+                    var ok = false
+                    // 弱网 / CDN 抖动常见，每段最多试两次；只按字节长度判定，不调用系统解码器
+                    for (attempt in 0..1) {
+                        done = before
+                        if (tmp.exists()) tmp.delete()
+                        try {
+                            val conn = URL(urls[i]).openConnection() as HttpURLConnection
+                            conn.connectTimeout = 20000
+                            conn.readTimeout = 30000
+                            conn.setRequestProperty("User-Agent", "Mozilla/5.0")
+                            conn.inputStream.use { input ->
+                                FileOutputStream(tmp).use { out ->
+                                    val buf = ByteArray(128 * 1024)
+                                    while (true) {
+                                        val n = input.read(buf)
+                                        if (n < 0) break
+                                        out.write(buf, 0, n)
+                                        done += n
+                                        report(i + 1, false)
+                                    }
                                 }
                             }
+                            conn.disconnect()
+                            val size = tmp.length()
+                            val want = sizes[i]
+                            // 完整版判定：>=4MB（内置 40 秒片段约 1.3MB 进不来）且长度与服务器一致
+                            // （HEAD 拿不到时只按 >=4MB 兜底；4KB 内偏差容忍 CDN 的响应差异）
+                            ok = size >= 4L * 1024 * 1024 &&
+                                    (want <= 0 || kotlin.math.abs(size - want) <= 4096L)
+                        } catch (_: Throwable) {
+                            ok = false
                         }
-                        conn.disconnect()
-                        val size = tmp.length()
-                        val want = sizes[i]
-                        // 完整版双校验：字节数和服务器一致；解码时长至少 2 分钟（排除 40 秒内置片段）
-                        if (size < 2L * 1024 * 1024 || (want > 0 && size != want)) {
-                            allComplete = false
-                        } else {
-                            val dur = durationMs(tmp)
-                            if (dur in 1..119999L) allComplete = false
-                        }
-                    } catch (_: Throwable) {
-                        allComplete = false
+                        if (ok) break
                     }
+                    if (!ok) allComplete = false
                     report(i + 1, true)
                     if (!allComplete) break
                 }
@@ -312,6 +303,9 @@ class VideoTimerActivity : Activity() {
 
     private val handler = Handler(Looper.getMainLooper())
     private val cancelled = AtomicBoolean(false)
+    // v1.0.0.92：退出时先置位，挡住 VideoView 的 prepared / error / completion 回调，
+    // 避免它们落在已 stopPlayback 的 MediaPlayer 上触发 native 崩溃
+    private val destroyed = AtomicBoolean(false)
     private var prepThread: Thread? = null
     private lateinit var videoView: VideoView
     private lateinit var progressTv: TextView
@@ -341,7 +335,7 @@ class VideoTimerActivity : Activity() {
 
     private val tick = object : Runnable {
         override fun run() {
-            if (isFinishing || isDestroyed) return
+            if (destroyed.get() || isFinishing || isDestroyed) return
             val left = endAt - System.currentTimeMillis()
             if (left <= 0) {
                 reachedEnd = true
@@ -431,34 +425,45 @@ class VideoTimerActivity : Activity() {
 
         // VideoView 没有 setLooping()，续播统一交给 onCompletion → playNext()
         videoView.setOnPreparedListener { mp ->
-            mediaPlayer = mp
-            mp.setVolume(1f, 1f)
-            applySpeed()
-            loadingTv.visibility = View.GONE
-            everPlayed = true
-            // 选「继续播放」时从上次的秒数接上，只接一次
-            if (pendingSeek > 0) {
-                try {
-                    videoView.seekTo(pendingSeek)
-                } catch (_: Exception) {
+            if (destroyed.get() || isFinishing) return@setOnPreparedListener
+            try {
+                mediaPlayer = mp
+                mp.setVolume(1f, 1f)
+                applySpeed()
+                loadingTv.visibility = View.GONE
+                everPlayed = true
+                // 选「继续播放」时从上次的秒数接上，只接一次
+                if (pendingSeek > 0) {
+                    try {
+                        videoView.seekTo(pendingSeek)
+                    } catch (_: Throwable) {
+                    }
+                    pendingSeek = 0
                 }
-                pendingSeek = 0
-            }
-            if (userPaused) {
-                videoView.pause()
-                playPauseBtn.text = "继续"
-            } else {
-                videoView.start()
-                playPauseBtn.text = "暂停"
+                if (userPaused) {
+                    videoView.pause()
+                    playPauseBtn.text = "继续"
+                } else {
+                    videoView.start()
+                    playPauseBtn.text = "暂停"
+                }
+            } catch (_: Throwable) {
+                // 退出过程中 prepared 才到达：直接丢弃，绝不让异常冲出回调
             }
         }
-        videoView.setOnCompletionListener { playNext() }
+        videoView.setOnCompletionListener {
+            if (destroyed.get() || isFinishing) return@setOnCompletionListener
+            try { playNext() } catch (_: Throwable) {}
+        }
         videoView.setOnErrorListener { _, _, _ ->
-            if (!everPlayed) {
-                loadingTv.visibility = View.VISIBLE
-                loadingTv.text = "内置视频暂时放不了，正在换下一段…"
-            }
-            playNext()
+            if (destroyed.get() || isFinishing) return@setOnErrorListener true
+            try {
+                if (!everPlayed) {
+                    loadingTv.visibility = View.VISIBLE
+                    loadingTv.text = "视频暂时放不了，正在换下一段…"
+                }
+                playNext()
+            } catch (_: Throwable) {}
             true
         }
 
@@ -482,7 +487,7 @@ class VideoTimerActivity : Activity() {
      * 逐字跟着语音 / 口型走；句间停顿保留上一句，不闪空。
      */
     private fun updateSubtitle() {
-        if (currentClip == null) return
+        if (destroyed.get() || currentClip == null) return
         val cues = currentCues
         if (cues.isEmpty()) return
         val pos = try { videoView.currentPosition } catch (_: Exception) { 0 }
@@ -626,7 +631,7 @@ class VideoTimerActivity : Activity() {
 
     /** 一段放完就取下一段；下一段还没准备好时把当前这段从头再放，中间不留黑屏。 */
     private fun playNext() {
-        if (isFinishing || isDestroyed || cancelled.get()) return
+        if (destroyed.get() || isFinishing || isDestroyed || cancelled.get()) return
         val next = queue.poll()
         if (next == null) {
             try {
@@ -649,7 +654,11 @@ class VideoTimerActivity : Activity() {
             resumePos = 0
             p
         } else 0
-        videoView.setVideoPath(next.file.absolutePath)
+        try {
+            videoView.setVideoPath(next.file.absolutePath)
+        } catch (_: Throwable) {
+            // 文件正在被更新换名 / 页面正在退出：跳过这段，下一段照常走
+        }
     }
 
     /**
@@ -712,14 +721,24 @@ class VideoTimerActivity : Activity() {
     }
 
     override fun onDestroy() {
-        saveProgress()
-        cancelled.set(true)
+        if (destroyed.getAndSet(true)) {
+            super.onDestroy()
+            return
+        }
+        // 先撤掉所有异步入口，再停播放器：顺序反了 prepared / error 回调会落到
+        // 已 stopPlayback 的 MediaPlayer 上，系统解码器直接 native 崩掉整个 App
         handler.removeCallbacks(tick)
+        cancelled.set(true)
+        try {
+            videoView.setOnPreparedListener(null)
+            videoView.setOnErrorListener(null)
+            videoView.setOnCompletionListener(null)
+        } catch (_: Throwable) {}
+        saveProgress()
         prepThread?.interrupt()
         try {
             videoView.stopPlayback()
-        } catch (_: Exception) {
-        }
+        } catch (_: Throwable) {}
         mediaPlayer = null
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         super.onDestroy()
