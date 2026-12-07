@@ -58,6 +58,9 @@ class MainActivity : Activity() {
     /** v156：卡片上「显示模式 / 动画 / 颜色」三颗按钮弹出的下拉面板（同一时刻只开一层）。 */
     private var pickPopup: PopupWindow? = null
 
+    /** v1.0.0.88：正在联网更新视频素材的卡片行，进度只刷这一行。 */
+    private var updatingRow: CountdownRow? = null
+
     /** 已被用户删除的内置倒计时类型（存 SharedPreferences，避免下次启动又被自动补齐）。 */
     private lateinit var removedPrefs: SharedPreferences
     private val removedBuiltIns = mutableSetOf<Int>()
@@ -1413,16 +1416,56 @@ class MainActivity : Activity() {
     }
 
     /**
-     * v1.0.0.85：计时器卡片按钮行点「视频」——随机相声 / 小品播到这条计时器归零。
-     * 时长直接取计时器的结束时刻：打开时剩 1 分钟就播 1 分钟，剩 30 秒就播 30 秒；
-     * 视频不够长就在播放页按顺序接下一段，9999 年也一样一直播到点。
+     * v1.0.0.88：卡片「联网」按钮 —— 从网络把新素材下载到私有目录替换内置片段。
+     * 进度实时刷在卡片上，点那行可在「已下载 / 总量」和百分比之间切换。
      */
-    fun onVideo(c: Countdown) {
-        val left = c.targetTime - System.currentTimeMillis()
-        if (left <= 1000L) {
-            Toast.makeText(this, "这个计时器已经到点了", Toast.LENGTH_SHORT).show()
+    fun onVideoNetwork(row: CountdownRow) {
+        if (VideoLibraryUpdater.isBusy()) {
+            Toast.makeText(this, "视频素材正在更新中，请稍候", Toast.LENGTH_SHORT).show()
             return
         }
+        updatingRow = row
+        row.updatePercent = false
+        row.updateTv.setOnClickListener {
+            row.updatePercent = !row.updatePercent
+            row.renderUpdateProgress()
+        }
+        row.showUpdateProgress(0L, 0L, 1, TimerVideoClips.CLIPS.size)
+        var lastPost = 0L
+        var lastIndex = 0
+        VideoLibraryUpdater.update(this,
+            onProgress = { done, total, index, count ->
+                // 64KB 一回调太密，限到 ~80ms 一刷；换段时立刻刷，进度仍看得见实时变化
+                val now = System.currentTimeMillis()
+                if (index != lastIndex || now - lastPost >= 80L) {
+                    lastIndex = index
+                    lastPost = now
+                    tickHandler.post { updatingRow?.showUpdateProgress(done, total, index, count) }
+                }
+            },
+            onDone = { ok, message ->
+                tickHandler.post {
+                    val r = updatingRow
+                    if (r != null) {
+                        r.updateTv.visibility = View.VISIBLE
+                        r.updateTv.text = message
+                    }
+                    Toast.makeText(this@MainActivity, message, Toast.LENGTH_SHORT).show()
+                    tickHandler.postDelayed({
+                        r?.updateTv?.visibility = View.GONE
+                        if (updatingRow === r) updatingRow = null
+                    }, 4000L)
+                }
+            }
+        )
+    }
+
+    /**
+     * 计时器卡片按钮行点「视频」——随机相声 / 小品固定播 24 小时（v1.0.0.88 起）。
+     * 播放页从 APK 内置 / 联网更新过的本地素材里随机挑，不够长自动接下一段；
+     * 中途退出后回来可选继续播放或重新挑一段。
+     */
+    fun onVideo(c: Countdown) {
         fun launch(resume: Boolean) {
             if (!resume) {
                 // 记下刚看过的那段，播放页挑新视频时优先避开它
@@ -1432,16 +1475,17 @@ class MainActivity : Activity() {
                 VideoTimerActivity.clearSaved(this, c.id)
             }
             val intent = Intent(this, VideoTimerActivity::class.java).apply {
-                putExtra(VideoTimerActivity.EXTRA_END_AT, c.targetTime)
                 putExtra(VideoTimerActivity.EXTRA_TITLE, c.title)
                 putExtra(VideoTimerActivity.EXTRA_ID, c.id)
                 putExtra(VideoTimerActivity.EXTRA_RESUME, resume)
             }
             startActivity(intent)
         }
-        // v1.0.0.86：上次中途退出 / 关闭过就先问一句，别一声不响从头重播
+        // v1.0.0.86：上次中途退出 / 关闭过就先问一句，别一声不响从头重播。
+        // v1.0.0.88：时长改成固定 24 小时，续播有效性看视频会话结束时刻而不是计时器结束时刻。
         val saved = VideoTimerActivity.savedState(this, c.id)
-        if (saved != null && saved.optLong("endAt", 0L) == c.targetTime && saved.optLong("pos", 0L) > 0L) {
+        val sessionEnd = saved?.optLong("videoEndAt", 0L) ?: 0L
+        if (saved != null && saved.optLong("pos", 0L) > 0L && sessionEnd > System.currentTimeMillis()) {
             showResumeVideoDialog(::launch)
         } else {
             launch(false)
@@ -2348,6 +2392,13 @@ class MainActivity : Activity() {
         lateinit var editBtn: Button
         lateinit var deleteBtn: Button
         lateinit var videoBtn: Button   // v1.0.0.85：计时器专属的「视频」按钮（动画 / 颜色按钮旁）
+        lateinit var netBtn: Button     // v1.0.0.88：视频按钮旁的「联网」更新素材按钮
+        lateinit var updateTv: TextView // v1.0.0.88：更新进度行，点它切百分比
+        var updatePercent = false
+        private var lastDone = 0L
+        private var lastTotal = 0L
+        private var lastIndex = 0
+        private var lastCount = 0
         lateinit var soundLabelBtn: Button // 按钮行上的「提示音名称」（只有自定义倒计时才亮）
         lateinit var pauseBtn: Button      // v177：华都云境悦府购买正计时的「暂停 / 开始」按钮
         lateinit var checkBox: CheckBox // 多选删除用的勾选框（平时藏着）
@@ -2412,6 +2463,8 @@ class MainActivity : Activity() {
             editBtn = v.findViewById(R.id.itemEdit)
             deleteBtn = v.findViewById(R.id.itemDelete)
             videoBtn = v.findViewById(R.id.itemVideo)
+            netBtn = v.findViewById(R.id.itemNet)
+            updateTv = v.findViewById(R.id.itemVideoUpdate)
 
             bound = c
             boundId = c.id
@@ -2427,7 +2480,14 @@ class MainActivity : Activity() {
             }
             // v1.0.0.85：只有计时器（timerDurationMillis>0）才给「视频」按钮，
             // 它和动画 / 颜色并排，风格与其他玻璃 chip 按钮一致；普通 / 内置倒计时不显示。
-            videoBtn.visibility = if (c.timerDurationMillis > 0L) View.VISIBLE else View.GONE
+            val isTimer = c.timerDurationMillis > 0L
+            videoBtn.visibility = if (isTimer) View.VISIBLE else View.GONE
+            netBtn.visibility = if (isTimer) View.VISIBLE else View.GONE
+            // v1.0.0.88：卡片重建时收起上一轮的更新进度，别把旧进度带到别的计时器上
+            updatePercent = false
+            lastDone = 0L
+            lastTotal = 0L
+            updateTv.visibility = View.GONE
 
             // 多选删除的勾选框：平时藏着，进了多选才每行都亮出来
             checkBox = v.findViewById(R.id.itemCheck)
@@ -2458,6 +2518,7 @@ class MainActivity : Activity() {
             // 把「这一行」一起交给下面两个动作：提示框被取消（或点「先不了」）时，
             // 这一行要自己滑回原位，别一直敞着操作层留在那儿。
             videoBtn.setOnClickListener { bound?.let { this@MainActivity.onVideo(it) } }
+            netBtn.setOnClickListener { this@MainActivity.onVideoNetwork(this@CountdownRow) }
             editBtn.setOnClickListener { bound?.let { this@MainActivity.onEdit(it, this@CountdownRow) } }
             deleteBtn.setOnClickListener { bound?.let { this@MainActivity.onDelete(it, this@CountdownRow) } }
             // v177：华都云境悦府购买正计时的「暂停 / 开始」（玻璃质感，与 GTA6 展开悬浮窗同一路数）
@@ -2482,6 +2543,29 @@ class MainActivity : Activity() {
             applyReveal(0f)
             // 布局完成后获取“露出门宽度”（取操作层宽度，右滑即露出编辑/删除按钮）
             post { actionsWidth = actions.measuredWidth }
+        }
+
+        /** v1.0.0.88：把联网下载的累计进度写到卡片上（调用方已切到 UI 线程）。 */
+        fun showUpdateProgress(done: Long, total: Long, index: Int, count: Int) {
+            lastDone = done
+            lastTotal = total
+            lastIndex = index
+            lastCount = count
+            if (!::updateTv.isInitialized) return
+            updateTv.visibility = View.VISIBLE
+            renderUpdateProgress()
+        }
+
+        /** 点进度行切换「已下载 / 总量」与百分比两种实时显示。 */
+        fun renderUpdateProgress() {
+            if (!::updateTv.isInitialized) return
+            val pct = if (lastTotal > 0L) ((lastDone * 100L) / lastTotal).coerceIn(0L, 100L) else 0L
+            updateTv.text = if (updatePercent) {
+                "更新素材 ${pct}% · 第${lastIndex}/${lastCount}段 · 点此切进度"
+            } else {
+                val mb = { v: Long -> String.format(Locale.CHINA, "%.1fMB", v / 1048576f) }
+                "更新素材 ${mb(lastDone)} / ${mb(lastTotal)} · 第${lastIndex}/${lastCount}段 · 点此切百分比"
+            }
         }
 
         private var velX = 0f
