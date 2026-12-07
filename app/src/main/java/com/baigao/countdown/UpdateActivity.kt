@@ -43,10 +43,12 @@ class UpdateActivity : Activity() {
         // 点空白处 = 「稍后再说」
         root.setOnClickListener { finish() }
 
+        val sizeText = UpdateManager.sizeLabel(info.apkSize)
         card = UpdateManager.buildStyledCard(
             activity = this,
             title = "发现新版本啦 v${info.name}",
-            positiveText = "马上更新",
+            // v1.0.0.93：按钮上直接写明 APK 总大小，不用点进去才看到
+            positiveText = if (info.apkSize > 0) "马上更新（$sizeText）" else "马上更新",
             negativeText = "等会儿再说",
             onPositive = { startDownload(info) },
             onNegative = { finish() }
@@ -85,13 +87,17 @@ class UpdateActivity : Activity() {
 
     /** 原地切成下载进度态：不另弹对话框，省得再被当成广告弹窗。 */
     private fun startDownload(info: UpdateManager.UpdateInfo) {
-        val tv = TextView(this).apply {
-            text = "准备中…"
+        // v1.0.0.93：总大小单独一行常驻，进度怎么刷都不会把它顶掉。
+        fun infoText(text: String) = TextView(this).apply {
+            this.text = text
             setTextColor(0xFFE6E6F0.toInt())
             textSize = 14f
             setLineSpacing(4f, 1.15f)
         }
+        val sizeTv = infoText("安装包总大小：${UpdateManager.sizeLabel(info.apkSize)}")
+        val tv = infoText("准备中…")
         card.host.removeAllViews()
+        card.host.addView(sizeTv)
         card.host.addView(tv)
         card.title.text = "正在下载 v${info.name}…"
         card.negative.visibility = View.GONE
@@ -105,6 +111,7 @@ class UpdateActivity : Activity() {
             info = info,
             onProgress = { text -> tv.text = text },
             canceled = canceled,
+            sizeTv = sizeTv,
             onDone = { finish() }   // 让主界面回到前台，接上「允许安装未知应用」的后续
         )
     }
