@@ -57,7 +57,7 @@ object MedicineReminder {
     const val CHANNEL_ID = "medicine_reminder_v26"
     /** 历代旧渠道，一律清掉。 */
     private val OLD_CHANNEL_IDS = listOf("medicine_reminder", "medicine_reminder_high")
-    /** 常驻状态通知渠道：开启吃药提醒时显示「已开启」状态，不响铃（避免每次刷新都响）。 */
+    /** 状态通知渠道：用户主动开启「吃药常驻通知」时才显示「已开启」状态，不响铃。 */
     const val STATUS_CHANNEL_ID = "medicine_reminder_status_v33"
     /** 闹钟通知当前是否正在展示：存展示当天日期，非空=展示中；跨天即视为过期失效。 */
     private const val KEY_ALARM_DATE = "alarm_showing_date"
@@ -65,17 +65,29 @@ object MedicineReminder {
     const val ACTION_TAKEN = "com.baigao.countdown.action.MEDICINE_TAKEN"
     /** 「复活闹钟」：划掉应用卡片 / 守护服务被销毁后，由它把闹钟与守护服务重新接上。 */
     const val ACTION_REVIVE = "com.baigao.countdown.action.MEDICINE_REVIVE"
+    /** 用户手动划掉「每日吃药提醒 · 已开启」状态通知：记下「别再自动贴回来」。 */
+    const val ACTION_STATUS_DISMISSED = "com.baigao.countdown.action.MEDICINE_STATUS_DISMISSED"
+    /** 用户划掉 / 点「关闭守护」关掉「吃药提醒守护中」前台服务通知：当天不再自动贴回来。 */
+    const val ACTION_GUARD_DISMISSED = "com.baigao.countdown.action.MEDICINE_GUARD_DISMISSED"
 
     private const val PREF = "medicine_reminder"
     private const val KEY_ENABLED = "enabled"
-    /** 吃药常驻通知开关（默认开：状态通知常驻；关掉则只到点弹闹钟、不常驻状态条）。 */
+    /** 吃药常驻通知开关（默认关：不再自动在通知栏贴状态条；用户主动打开才显示）。 */
     private const val KEY_RESIDENT_ON = "resident_on"
+    /** 一次性迁移标记：老版本默认开着常驻状态条，升级到本版时关掉一次（不覆盖用户之后的选择）。 */
+    private const val KEY_RESIDENT_MIGRATED = "resident_migrated_v196"
     private const val KEY_HOUR = "hour"
     private const val KEY_MINUTE = "minute"
     private const val KEY_TIMES_PER_DAY = "times_per_day"
     private const val KEY_DOSE_TIMES = "dose_times"
     private const val KEY_DOSE_CONTEXTS = "dose_contexts"
     private const val KEY_TAKEN = "taken"
+    /** v1.0.0.65：已吃药的具体时刻（精确到秒）：taken_at_<yyyy-MM-dd> 存 epoch 毫秒。 */
+    private const val KEY_TAKEN_AT_PREFIX = "taken_at_"
+    /** v204：由吃药日历点日期格子「补记」写下的日期集合，用来和当天的正常记录区分开。 */
+    private const val KEY_MAKEUP = "makeup_keys"
+    /** 手动关掉守护通知的日期（yyyy-MM-dd）：只静音当天，次日有新的吃药需求时自动恢复。 */
+    private const val KEY_GUARD_MUTED_DATE = "guard_muted_date"
 
     /** 8 种「服药时机」选项（在吃药时间面板里 8 选 1）。 */
     val DOSE_CONTEXTS = arrayOf("空腹服", "餐前服", "随餐服", "餐后服", "晨服", "睡前服", "间隔固定服", "发作前服")
@@ -114,6 +126,8 @@ object MedicineReminder {
     private const val REQ_ALARM_SHOW = 4115
     private const val REQ_TAKEN = 4112
     private const val REQ_OPEN = 4113
+    /** 状态通知被用户划掉时的 deleteIntent 请求码（与闹钟 / 守护的都不同）。 */
+    private const val REQ_STATUS_DISMISS = 4123
     /** 全屏意图（息屏时直接弹吃药页）用的请求码。 */
     private const val REQ_FULL = 4119
     /** 每小时守护闹钟：只要有任何一路还活着，就能在 1 小时内把全链路自愈回来。 */
@@ -146,12 +160,65 @@ object MedicineReminder {
 
     fun isEnabled(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_ENABLED, false)
 
-    /** 吃药常驻通知开关（默认开：App 退出后台后状态通知仍常驻；关掉则只在到点时弹闹钟）。 */
-    fun isResidentOn(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_RESIDENT_ON, true)
+    /**
+     * 吃药常驻通知开关（默认关）。
+     *
+     * v1.0.0.63（versionCode 196）起改为默认不显示：以前是 setOngoing(true) 的
+     * 「不可划掉」状态条，而且守护服务 / 亮屏 / 解锁 / 每 30 分钟精确守护等十几处
+     * syncMedicineNotification() 都会无条件重新 notify()，用户删掉后马上又被贴回来。
+     * 现在默认关掉，老版本升级上来做一次性迁移：关掉开关并撤掉已贴着的旧状态条；
+     * 之后只有用户到「关于」页主动打开开关才会显示。
+     */
+    fun isResidentOn(ctx: Context): Boolean {
+        val p = prefs(ctx)
+        if (!p.getBoolean(KEY_RESIDENT_MIGRATED, false)) {
+            p.edit()
+                .putBoolean(KEY_RESIDENT_MIGRATED, true)
+                .putBoolean(KEY_RESIDENT_ON, false)
+                .apply()
+            cancelStatusNotification(ctx)
+        }
+        return p.getBoolean(KEY_RESIDENT_ON, false)
+    }
 
     fun setResidentOn(ctx: Context, on: Boolean) {
-        prefs(ctx).edit().putBoolean(KEY_RESIDENT_ON, on).apply()
+        // 用户主动设置过就补上迁移标记，避免下一次读取时被一次性迁移覆盖回去
+        prefs(ctx).edit()
+            .putBoolean(KEY_RESIDENT_MIGRATED, true)
+            .putBoolean(KEY_RESIDENT_ON, on)
+            .apply()
         syncMedicineNotification(ctx)
+    }
+
+    /** 用户手动划掉状态通知：等价于关掉常驻开关，之后任何自愈路径都不会再自动贴回来。 */
+    fun onStatusDismissed(ctx: Context) {
+        if (!isResidentOn(ctx)) return
+        setResidentOn(ctx, false)
+    }
+
+    /**
+     * 「吃药提醒守护中」这条前台服务通知该不该显示（v1.0.0.63 / versionCode 198）。
+     *
+     * 旧版只要提醒总开关开着就无条件 startForeground()，于是今天已经点过「已吃药」、
+     * 吃药日历里当日已有记录，通知栏还一直挂着守护条；用户手动删掉，下一次亮屏 /
+     * 解锁 / 充电 / 每 30 分钟精确守护又会把它重新贴回来。现在三种情况一律不显示：
+     * - 提醒总开关关闭；
+     * - 用户手动关掉 / 划掉过守护通知（只在当天静音，次日自动恢复）；
+     * - 吃药日历里当天已有吃药记录（今天该吃的都吃了，不必再守着）。
+     * 唯一例外：手动指定过还没到的「下一次提醒」，那条仍要保住后台链路。
+     */
+    fun shouldShowGuard(ctx: Context): Boolean {
+        if (!isEnabled(ctx)) return false
+        if (prefs(ctx).getString(KEY_GUARD_MUTED_DATE, "") == todayKey()) return false
+        if (nextCustomMillis(ctx) > System.currentTimeMillis()) return true
+        if (isTaken(ctx, todayKey())) return false
+        return true
+    }
+
+    /** 用户手动关掉 / 划掉守护通知：记下当天，立刻撤掉通知与守护服务，当天不再自动贴回。 */
+    fun onGuardDismissed(ctx: Context) {
+        prefs(ctx).edit().putString(KEY_GUARD_MUTED_DATE, todayKey()).apply()
+        MedicineGuardService.stopQuiet(ctx)
     }
 
     fun hour(ctx: Context): Int = prefs(ctx).getInt(KEY_HOUR, 9)
@@ -325,6 +392,48 @@ object MedicineReminder {
 
     // ---------------- 吃药记录 ----------------
 
+    /** 已吃药时间的日期段：2026年11月22日。 */
+    private fun takenDateFormat(): SimpleDateFormat =
+        SimpleDateFormat("yyyy'年'MM'月'dd'日'", Locale.getDefault())
+
+    /** 已吃药时间的时刻段：15时:56分:22秒。 */
+    private fun takenClockFormat(): SimpleDateFormat =
+        SimpleDateFormat("HH'时':mm'分':ss'秒'", Locale.getDefault())
+
+    /** v204：当前时刻的完整中文格式，补记确认框用它明确告诉用户「补记时间为当前时间」。 */
+    fun currentTimeText(): String = formatTakenTime(Calendar.getInstance())
+
+    /** 统一的「yyyy年MM月dd日 星期x HH时:mm分:ss秒」拼装，日历、状态行与提示框共用一处。 */
+    private fun formatTakenTime(cal: Calendar): String {
+        val date = takenDateFormat().format(cal.time)
+        val weekday = TargetTimeText.weekdayOf(cal.timeInMillis)
+        val clock = takenClockFormat().format(cal.time)
+        return if (weekday.isEmpty()) "$date $clock" else "$date $weekday $clock"
+    }
+
+    /**
+     * 某一天「已吃药」的具体时刻文本（v203 起带星期几）。
+     * 时间戳记的是写下这条记录的那一刻；补记以前的日子时日期按记录那天的 key 显示、
+     * 时分秒用实际记录时刻，星期也按记录那天的年月日推算（不会串成今天），不伪造历史时刻。
+     * 统一格式：2026年11月22日 星期日 15时:56分:22秒。
+     * 中文星期走 TargetTimeText 的那份表（日/一/二/三/四/五/六），不受系统语言影响。
+     * 升级前的旧记录只存了日期、没有时间戳，返回空串。
+     */
+    fun takenTimeText(ctx: Context, key: String = todayKey()): String {
+        val t = prefs(ctx).getLong(KEY_TAKEN_AT_PREFIX + key, 0L)
+        if (t <= 0L) return ""
+        val cal = Calendar.getInstance()
+        cal.timeInMillis = t
+        val p = key.split("-")
+        if (p.size == 3) {
+            p[0].toIntOrNull()?.let { cal.set(Calendar.YEAR, it) }
+            p[1].toIntOrNull()?.let { cal.set(Calendar.MONTH, it - 1) }
+            p[2].toIntOrNull()?.let { cal.set(Calendar.DAY_OF_MONTH, it) }
+        }
+        // v203：日期 + 中文星期 + 时刻，三段拼成「xx年xx月xx日 星期x xx时:xx分:xx秒」
+        return formatTakenTime(cal)
+    }
+
     /** 记录键统一为「yyyy-MM-dd」。 */
     fun keyFormat(): SimpleDateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
 
@@ -335,14 +444,85 @@ object MedicineReminder {
     fun takenKeys(ctx: Context): Set<String> =
         prefs(ctx).getStringSet(KEY_TAKEN, emptySet()) ?: emptySet()
 
+    /**
+     * v204：哪些天是「补记」的。日历里点日期格子补记的会登记进来；
+     * 通知上点「已吃药」、吃药日历底部「今天已吃药」按钮写下的都是正常记录，不在集合里。
+     * 升级前的老记录没有这个标记，一律按正常记录显示。
+     */
+    fun makeupKeys(ctx: Context): Set<String> =
+        LinkedHashSet(prefs(ctx).getStringSet(KEY_MAKEUP, emptySet()) ?: emptySet())
+
+    fun isMakeup(ctx: Context, key: String = todayKey()): Boolean = makeupKeys(ctx).contains(key)
+
     fun isTaken(ctx: Context, key: String = todayKey()): Boolean = takenKeys(ctx).contains(key)
     fun takenCount(ctx: Context): Int = takenKeys(ctx).size
 
-    /** 写入 / 撤销某一天的记录（默认今天）。 */
-    fun setTaken(ctx: Context, taken: Boolean, key: String = todayKey()) {
+    /** v1.0.0.72：某天记录的精确毫秒戳（云端备份 / 恢复用；0 = 旧记录只有日期）。 */
+    fun takenTimeMillis(ctx: Context, key: String): Long =
+        prefs(ctx).getLong(KEY_TAKEN_AT_PREFIX + key, 0L)
+
+    /**
+     * v1.0.0.72：整份吃药记录落盘（从云端恢复时用）。
+     * 先把本地所有 taken_at_* 清干净再写云端快照，保证撤销过的日子不会残留旧时间戳。
+     * 不在这里动通知 / 闹钟：恢复是纯数据操作，守护通知按「今天是否已吃」自行判断。
+     */
+    fun restoreRecords(
+        ctx: Context,
+        taken: Collection<String>,
+        makeup: Collection<String>,
+        takenAt: Map<String, Long>
+    ) {
+        val takenCopy = LinkedHashSet(taken.filter { it.isNotBlank() })
+        val mkCopy = LinkedHashSet(makeup.filter { takenCopy.contains(it) })
+        val e = prefs(ctx).edit()
+            .putStringSet(KEY_TAKEN, takenCopy)
+            .putStringSet(KEY_MAKEUP, mkCopy)
+        val old = HashSet(takenKeys(ctx))
+        prefs(ctx).all.keys.forEach { k ->
+            if (k.startsWith(KEY_TAKEN_AT_PREFIX)) old.add(k.removePrefix(KEY_TAKEN_AT_PREFIX))
+        }
+        for (k in old) e.remove(KEY_TAKEN_AT_PREFIX + k)
+        for ((k, v) in takenAt) {
+            if (v > 0L && takenCopy.contains(k)) e.putLong(KEY_TAKEN_AT_PREFIX + k, v)
+        }
+        e.apply()
+    }
+
+    /**
+     * 写入 / 撤销某一天的记录（默认今天）。
+     *
+     * @param makeup 由吃药日历点日期格子「补记」时为 true：记下补记标志，
+     *               日历格子与本月记录都会标上「补记」，与当天的正常记录区分。
+     *               补记的时间戳仍是**当前时间**（System.currentTimeMillis()），
+     *               日期按 key 显示、时分秒用实际记录时刻，不伪造历史时刻。
+     */
+    fun setTaken(ctx: Context, taken: Boolean, key: String = todayKey(), makeup: Boolean = false) {
         val set = LinkedHashSet(takenKeys(ctx))
         if (taken) set.add(key) else set.remove(key)
-        prefs(ctx).edit().putStringSet(KEY_TAKEN, set).apply()
+        val mk = LinkedHashSet(makeupKeys(ctx))
+        if (taken && makeup) mk.add(key) else mk.remove(key)
+        val e = prefs(ctx).edit()
+            .putStringSet(KEY_TAKEN, set)
+            .putStringSet(KEY_MAKEUP, mk)
+        // v1.0.0.65：记下「已吃药」的精确时刻（含秒）；撤销记录时一并清掉
+        if (taken) e.putLong(KEY_TAKEN_AT_PREFIX + key, System.currentTimeMillis())
+        else e.remove(KEY_TAKEN_AT_PREFIX + key)
+        e.apply()
+        // v198：当日记录一落地就同步守护通知 —— 已吃药 → 立刻撤掉「吃药提醒守护中」
+        // 并停掉守护服务；撤销记录 → 按 shouldShowGuard() 决定是否把守护拉回来。
+        // 闹钟始终独立挂在 AlarmManager 上，不受影响。
+        if (key == todayKey()) {
+            if (taken) {
+                MedicineGuardService.stopQuiet(ctx)
+            } else {
+                try {
+                    MedicineGuardService.start(ctx)
+                } catch (e: Throwable) {
+                    // 后台启动前台服务可能被系统拦下，忽略即可
+                }
+            }
+        }
+        // v1.0.0.75：不再随记录变动自动覆盖云端；只有点「备份记录」并确认才新建一份备份
     }
 
     private fun notifiedDoses(ctx: Context): MutableSet<String> =
@@ -799,12 +979,11 @@ object MedicineReminder {
     )
 
     /** 自检页：守护服务是否正在运行。 */
-    fun guardStatusText(ctx: Context): String =
-        if (MedicineGuardService.isRunning(ctx)) {
-            "守护服务：运行中（划掉应用卡片也能提醒）"
-        } else {
-            "守护服务：未运行（重新打开一次应用就会自动拉起）"
-        }
+    fun guardStatusText(ctx: Context): String = when {
+        !shouldShowGuard(ctx) -> "守护服务：今日已收起（当天已吃药或手动关过，次日自动恢复）"
+        MedicineGuardService.isRunning(ctx) -> "守护服务：运行中（划掉应用卡片也能提醒）"
+        else -> "守护服务：未运行（重新打开一次应用就会自动拉起）"
+    }
 
     /** 自检页：上次「到点了却因为没有通知权限被拦下」的时刻；没被拦过返回空串。 */
     fun lastBlockedText(ctx: Context): String {
@@ -958,9 +1137,17 @@ object MedicineReminder {
         }
     }
 
+    /** 状态通知被用户划掉时回调：把「吃药常驻通知」开关关掉，杜绝自愈路径反复贴回。 */
+    private fun statusDismissPi(ctx: Context): PendingIntent =
+        PendingIntent.getBroadcast(
+            ctx, REQ_STATUS_DISMISS,
+            Intent(ctx, MedicineAlarmReceiver::class.java).setAction(ACTION_STATUS_DISMISSED),
+            piFlags()
+        )
+
     /**
-     * 常驻状态通知：吃药提醒开启时显示「每日吃药提醒 · 已开启」+ 下次提醒时间；
-     * 关闭时由 [syncMedicineNotification] 取消。不响铃、不震动、不弹全屏，仅作状态常驻。
+     * 状态通知：用户主动开启「吃药常驻通知」时显示「每日吃药提醒 · 已开启」+ 下次提醒时间；
+     * 关闭或手动划掉时由 [syncMedicineNotification] 取消。不响铃、不震动、不弹全屏。
      */
     fun postStatusNotification(ctx: Context) {
         if (!UpdateNotifier.hasPermission(ctx)) return
@@ -985,8 +1172,11 @@ object MedicineReminder {
                 .setContentTitle(title)
                 .setContentText(text)
                 .setContentIntent(openPi)
+                .setDeleteIntent(statusDismissPi(ctx))
                 .setCategory(Notification.CATEGORY_STATUS)
-                .setOngoing(true)
+                // 不再 setOngoing(true)：这条状态条必须能由用户手动划掉；
+                // 划掉时 deleteIntent 会把开关关掉，彻底不再自动贴回来。
+                .setOngoing(false)
                 .setPriority(Notification.PRIORITY_DEFAULT)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .build()
@@ -1024,15 +1214,17 @@ object MedicineReminder {
 
     /**
      * 根据开关与提醒状态同步「每日吃药提醒」通知：
-     * - 提醒总开关关闭 → 取消到点提醒的闹钟通知 + 常驻状态通知；
-     * - 提醒总开关开启、且「吃药常驻通知」开启 → 发一条常驻（ongoing）状态通知
-     *   「每日吃药提醒 · 已开启」+ 下次提醒时间，即使 App 退出后台甚至被系统回收，
-     *   这条通知也一直留在通知栏（点开进吃药日历）；
-     * - 提醒总开关开启、但「吃药常驻通知」关闭 → 只保留到点时的「该吃药了」闹钟通知，
-     *   不挂常驻状态条；
-     *   真正到点的闹钟通知由 notifyNow() 用另一个 id 弹出，互不顶替。
+     * - 提醒总开关关闭 → 取消到点提醒的闹钟通知 + 状态通知；
+     * - 「吃药常驻通知」关闭（默认）→ 不挂状态条，只保留到点时的「该吃药了」闹钟通知；
+     * - 「吃药常驻通知」被用户主动打开 → 显示「每日吃药提醒 · 已开启」+ 下次提醒时间
+     *   （点开进吃药日历）；这条通知可手动划掉，划掉时 deleteIntent 会把开关关掉，
+     *   之后守护 / 亮屏 / 解锁 / 30 分钟精确守护等任何自愈路径都不会再自动贴回来。
+     * 真正到点的闹钟通知由 notifyNow() 用另一个 id 弹出，互不顶替。
      */
     fun syncMedicineNotification(ctx: Context) {
+        // v198 兜底：今天已吃药 / 用户手动关过守护通知时，任何一条自愈路径
+        // （守护服务、亮屏、解锁、充电、改时间、每 30 分钟精确守护…）都不许把它贴回来。
+        if (!shouldShowGuard(ctx)) MedicineGuardService.stopQuiet(ctx)
         // 昨天的闹钟通知已过期：清掉标记，让下方按今天的状态重新刷新
         val ad = alarmShowingDate(ctx)
         if (ad.isNotEmpty() && ad != todayKey()) setAlarmShowing(ctx, false)
@@ -1044,9 +1236,9 @@ object MedicineReminder {
         // 当前「该吃药了」闹钟通知正在展示时，先别动它
         if (alarmShowingDate(ctx).isNotEmpty()) return
         if (isResidentOn(ctx)) {
-            postStatusNotification(ctx)    // 吃药常驻通知开启 → 挂上 / 刷新常驻状态通知
+            postStatusNotification(ctx)    // 用户主动开启 → 挂上 / 刷新状态通知（可手动划掉）
         } else {
-            cancelStatusNotification(ctx)  // 吃药常驻通知关闭 → 撤掉常驻状态通知（到点闹钟通知仍由各档 notifyNow 弹出）
+            cancelStatusNotification(ctx)  // 默认关闭 / 被用户划掉 → 撤掉状态通知，不再自动贴回（到点闹钟照常）
         }
     }
 
@@ -1162,10 +1354,16 @@ object MedicineReminder {
     fun statusText(ctx: Context): String {
         val on = isEnabled(ctx)
         if (!on) return "提醒关啦 · 已记录 ${takenCount(ctx)} 天"
-        val today = if (isTaken(ctx)) "吃过啦 ✓" else "还没吃"
+        val takenNow = isTaken(ctx)
+        val today = if (takenNow) "吃过啦 ✓" else "还没吃"
+        // v1.0.0.65：吃药记录补上「已吃药」的具体时刻，精确到秒；v204 补记的标志也跟着标出来
+        val at = if (takenNow) takenTimeText(ctx) else ""
+        val makeupTail = if (takenNow && isMakeup(ctx)) "（补记）" else ""
+        val takenLine = if (at.isNotEmpty()) "\n已吃药时间：$at$makeupTail"
+            else if (takenNow) "\n已吃药时间：旧记录只记到日期$makeupTail" else ""
         val n = timesPerDay(ctx)
         val sched = if (n > 1) "\n每天 $n 次哦：${doseScheduleText(ctx)}" else ""
         val tail = if (nextIsCustom(ctx)) "（手动改过啦）" else ""
-        return "今天：$today · 已记录 ${takenCount(ctx)} 天\n下次提醒 ${nextTriggerText(ctx)}$tail$sched"
+        return "今天：$today · 已记录 ${takenCount(ctx)} 天$takenLine\n下次提醒 ${nextTriggerText(ctx)}$tail$sched"
     }
 }
