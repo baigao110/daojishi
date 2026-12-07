@@ -54,11 +54,6 @@
             android:name=".AboutActivity"
             android:exported="false" />
 
-        <!-- v1.0.0.83：计时器卡片上的「视频」按钮打开这一页，随机播放相声 / 小品到计时器归零 -->
-        <activity
-            android:name=".VideoTimerActivity"
-            android:exported="false" />
-
         <!-- 吃药提醒设置页：从主界面「+」号菜单的「吃药提醒」进入 -->
         <activity
             android:name=".MedicineReminderActivity"
@@ -103,18 +98,6 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="medicine reminder keeps alarms alive after app is dismissed" />
-        </service>
-
-        <!-- v200：「每 X 提醒一次」的前台守护服务。提醒通知与吃药守护通知同级别同属性，
-             由前台服务持有，划掉卡片 / 进程被清后靠 START_STICKY + 复活闹钟把周期闹钟接回来。
-             Android 14 的 specialUse 子类型说明同样必须作为 <service> 子元素。 -->
-        <service
-            android:name=".PickupGuardService"
-            android:exported="false"
-            android:foregroundServiceType="specialUse">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="periodic pickup reminder keeps alarms alive after app is dismissed" />
         </service>
 
         <!-- 应用内更新：以 content:// 方式把已下载的 APK 交给系统安装器 -->
@@ -172,11 +155,6 @@
         <!-- 倒计时归零常驻通知的「停止」按钮 -->
         <receiver
             android:name=".CountdownFinishReceiver"
-            android:exported="false" />
-
-        <!-- v199：11月22日零点倒计时「每 X 提醒一次」的周期闹钟接收器（显式 Intent，不对外暴露） -->
-        <receiver
-            android:name=".PickupReminderReceiver"
             android:exported="false" />
 
         <!-- 锁屏倒计时「唤醒刷新」：息屏 / Doze 把前台服务冻住时，靠这个闹钟把锁屏通知刷成最新；
