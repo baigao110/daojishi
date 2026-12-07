@@ -111,17 +111,16 @@ class UpdateActivity : Activity() {
     /** 原地切成下载进度态：不另弹对话框，省得再被当成广告弹窗。 */
     private fun startDownload(info: UpdateManager.UpdateInfo) {
         downloadStarted = true
-        // v1.0.0.93：总大小单独一行常驻，进度怎么刷都不会把它顶掉。
+        // v1.0.0.96：下载框不再单独显示「安装包总大小」行，只留进度行
+        // 「已下载 X / 总大小 Y（百分比）」。
         fun infoText(text: String) = TextView(this).apply {
             this.text = text
             setTextColor(0xFFE6E6F0.toInt())
             textSize = 14f
             setLineSpacing(4f, 1.15f)
         }
-        val sizeTv = infoText("安装包总大小：${UpdateManager.sizeLabel(info.apkSize)}")
         val tv = infoText("准备中…")
         card.host.removeAllViews()
-        card.host.addView(sizeTv)
         card.host.addView(tv)
         card.title.text = "正在下载 v${info.name}…"
         card.negative.visibility = View.GONE
@@ -135,7 +134,6 @@ class UpdateActivity : Activity() {
             info = info,
             onProgress = { text -> tv.text = text },
             canceled = canceled,
-            sizeTv = sizeTv,
             onDone = { finish() }   // 让主界面回到前台，接上「允许安装未知应用」的后续
         )
     }
