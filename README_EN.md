@@ -23,10 +23,14 @@ so you only need to glance at it to check how much time is left.
 
 ---
 
-## Current Version & Recent Updates (v1.0.0.86)
+## Current Version & Recent Updates (v1.0.0.87)
 
-> Latest version: **v1.0.0.86** (versionCode 224). Download the latest APK from
+> Latest version: **v1.0.0.87** (versionCode 225). Download the latest APK from
 > [Releases](https://github.com/baigao110/daojishi/releases/latest) and install directly.
+
+What changed in v1.0.0.87:
+
+- **Video starts instantly, always with Chinese subtitles**: the crosstalk / sketch clips are now bundled inside the app itself, so once installed they live on your phone. Tapping Video reads only local files — no network download, no "loading" wait, instant playback with no buffering or stutter. Every clip carries Chinese subtitles: on top of any burned-in captions, an independent Chinese subtitle track is overlaid, so even a clip without built-in captions still shows subtitles automatically. Playback length still follows the timer, chaining random clips if needed; resume, progress display and styling are unchanged.
 
 What changed in v1.0.0.86:
 
@@ -150,7 +154,7 @@ Full update history: [Releases](https://github.com/baigao110/daojishi/releases).
 ### Countdown management
 
 - **Free add / edit / delete**: title, target date-time and note are all editable
-- **Timer (v1.0.0.79, refined in v1.0.0.86)**: bottom-right "＋" → timer, pick the amount and the year / month / day / hour / minute / second from two matching glass dropdowns, with the future end time previewed live. The number range depends on the unit: year 1–9999 / month 1–12 / day 1–31 / hour·minute·second 1–60, and the amount dropdown also lets you type a number and tap "Use". Timer cards have a "Video" button next to Animation and Color that plays random crosstalk / sketches for the remaining duration, chaining clips as needed; the top-left progress splits into years / months / days beyond 24 hours. Dropdowns hug their buttons, and the fan-menu buttons have wider spacing. OK creates a second-precise countdown; Cancel leaves the list untouched
+- **Timer (v1.0.0.79, refined in v1.0.0.87)**: bottom-right "＋" → timer, pick the amount and the year / month / day / hour / minute / second from two matching glass dropdowns, with the future end time previewed live. The number range depends on the unit: year 1–9999 / month 1–12 / day 1–31 / hour·minute·second 1–60, and the amount dropdown also lets you type a number and tap "Use". Timer cards have a "Video" button next to Animation and Color that plays bundled crosstalk / sketches — instant offline playback with Chinese subtitles, for the remaining duration, chaining clips as needed, resumable after exit; the top-left progress splits into years / months / days beyond 24 hours. Dropdowns hug their buttons, and the fan-menu buttons have wider spacing. OK creates a second-precise countdown; Cancel leaves the list untouched
 - **12 display modes** (cycle through them with the 「模式」 Mode button on a card; the mode always
   outputs the unit you picked — the format never changes automatically with the remaining time):
 
