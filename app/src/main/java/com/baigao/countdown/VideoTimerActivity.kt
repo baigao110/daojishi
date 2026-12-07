@@ -50,7 +50,8 @@ object TimerVideoClips {
 
 /**
  * v1.0.0.88：卡片上的「联网」按钮走这里更新视频素材。
- * 每段先下载到私有目录的临时文件，整段成功后再替换正式文件，播放页读到的永远是完整文件。
+ * v1.0.0.90：4 段先全部下载到临时文件并校验完整长度，全部成功才一次性替换正式文件；
+ * 中途失败 / 被中断就全部回滚，播放页读到的永远是完整素材，不会出现半截或非完整版组合。
  * 进度回调在后台线程触发，调用方负责切回 UI 线程；同一时刻只允许一轮更新。
  */
 object VideoLibraryUpdater {
@@ -74,7 +75,11 @@ object VideoLibraryUpdater {
         Thread {
             val clips = TimerVideoClips.CLIPS
             val dir = File(ctx.filesDir, "timer_videos")
-            var okCount = 0
+            // v1.0.0.90：整轮原子更新——4 段全部下载完整才替换本地文件。
+            // 中途失败 / 被中断时原来的完整素材保持不动，绝不留半截视频或非完整版组合。
+            var resultOk = false
+            var resultMsg = "更新未完成，已保留原来的完整素材，请重试"
+            val temps = arrayOfNulls<File>(clips.size)
             try {
                 if (!dir.exists() && !dir.mkdirs()) throw IOException("无法创建视频目录")
                 // 每次更新把几条直链重新洗牌后落到固定文件名，素材组合会跟着变
@@ -99,9 +104,11 @@ object VideoLibraryUpdater {
                     total += if (sizes[i] > 0) sizes[i] else 12L * 1024 * 1024
                 }
                 var done = 0L
+                var allComplete = true
                 for (i in clips.indices) {
-                    val target = File(dir, clips[i].asset)
                     val tmp = File(dir, clips[i].asset + ".download")
+                    temps[i] = tmp
+                    if (tmp.exists()) tmp.delete()
                     try {
                         val conn = URL(urls[i]).openConnection() as HttpURLConnection
                         conn.connectTimeout = 20000
@@ -120,28 +127,36 @@ object VideoLibraryUpdater {
                             }
                         }
                         conn.disconnect()
-                        if (tmp.length() > 1024L) {
-                            tmp.copyTo(target, overwrite = true)
-                            // v1.0.0.89：换片同时记住这条完整素材对应的字幕时间轴
-                            TimerVideoSubtitles.rememberAsset(ctx, clips[i].asset, urls[i])
-                            okCount++
-                        }
+                        // 完整素材至少 2MB；HEAD 拿到长度时必须逐字节对上，防止半截文件被当成完整版
+                        val size = tmp.length()
+                        val want = sizes[i]
+                        if (size < 2L * 1024 * 1024 || (want > 0 && size != want)) allComplete = false
                     } catch (_: Exception) {
-                        // 这一段失败就保留原来的文件，继续下一段
-                    } finally {
-                        if (tmp.exists()) tmp.delete()
+                        allComplete = false
                     }
                     onProgress(done, total, i + 1, clips.size)
+                    if (!allComplete) break
                 }
-                ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                    .putLong("updated_at", System.currentTimeMillis()).apply()
+                if (allComplete && temps.all { it != null && it.exists() }) {
+                    // 全部就位后一次性落盘；字幕映射跟着一起换，避免视频换了字幕没换
+                    for (i in clips.indices) {
+                        temps[i]!!.copyTo(File(dir, clips[i].asset), overwrite = true)
+                        TimerVideoSubtitles.rememberAsset(ctx, clips[i].asset, urls[i])
+                    }
+                    ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                        .putLong("updated_at", System.currentTimeMillis()).apply()
+                    resultOk = true
+                    resultMsg = "视频素材已更新，下次点开就是完整版新素材"
+                }
             } catch (_: Exception) {
-                // 连目录都建不了：整轮按失败处理
+                resultMsg = "更新失败，已保留原来的完整素材"
             } finally {
+                for (tmp in temps) {
+                    if (tmp?.exists() == true) tmp.delete()
+                }
                 busy.set(false)
             }
-            if (okCount == clips.size) onDone(true, "视频素材已更新，下次点开就是新素材")
-            else onDone(false, "更新了 $okCount/${clips.size} 段，其余仍用内置素材")
+            onDone(resultOk, resultMsg)
         }.apply {
             isDaemon = true
             start()
