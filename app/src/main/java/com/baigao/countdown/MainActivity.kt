@@ -1412,6 +1412,24 @@ class MainActivity : Activity() {
         syncService()
     }
 
+    /**
+     * v1.0.0.83：计时器卡片左滑点「视频」——随机相声 / 小品播到这条计时器归零。
+     * 时长直接取计时器的结束时刻：打开时剩 1 分钟就播 1 分钟，剩 30 秒就播 30 秒；
+     * 视频不够长就在播放页按顺序接下一段，9999 年也一样一直播到点。
+     */
+    fun onVideo(c: Countdown) {
+        val left = c.targetTime - System.currentTimeMillis()
+        if (left <= 1000L) {
+            Toast.makeText(this, "这个计时器已经到点了", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val intent = Intent(this, VideoTimerActivity::class.java).apply {
+            putExtra(VideoTimerActivity.EXTRA_END_AT, c.targetTime)
+            putExtra(VideoTimerActivity.EXTRA_TITLE, c.title)
+        }
+        startActivity(intent)
+    }
+
     /** 列表上点「显示模式」：弹出下拉框，在该条目可用的模式里直接挑一个（v156 起不再循环点）。 */
     fun onModePick(c: Countdown, anchor: View) {
         // 只剩一种显示模式时（例如每分钟），这颗按钮本身已经收起来了
@@ -2280,6 +2298,7 @@ class MainActivity : Activity() {
         lateinit var colorBtn: Button
         lateinit var editBtn: Button
         lateinit var deleteBtn: Button
+        lateinit var videoBtn: Button   // v1.0.0.83：计时器专属的「视频」按钮（左滑操作层里）
         lateinit var soundLabelBtn: Button // 按钮行上的「提示音名称」（只有自定义倒计时才亮）
         lateinit var pauseBtn: Button      // v177：华都云境悦府购买正计时的「暂停 / 开始」按钮
         lateinit var checkBox: CheckBox // 多选删除用的勾选框（平时藏着）
@@ -2343,6 +2362,7 @@ class MainActivity : Activity() {
             pauseBtn = v.findViewById(R.id.itemPause)
             editBtn = v.findViewById(R.id.itemEdit)
             deleteBtn = v.findViewById(R.id.itemDelete)
+            videoBtn = v.findViewById(R.id.itemVideo)
 
             bound = c
             boundId = c.id
@@ -2356,6 +2376,10 @@ class MainActivity : Activity() {
             if (modeBtn.visibility == View.VISIBLE) {
                 modeBtn.text = CountdownFormatter.modeName(c.displayMode, c.builtIn)
             }
+            // v1.0.0.83：只有计时器（timerDurationMillis>0）才给「视频」按钮，
+            // 普通 / 内置倒计时照旧只有编辑、删除两颗，操作层宽度会跟着实际可见按钮走。
+            videoBtn.visibility = if (c.timerDurationMillis > 0L) View.VISIBLE else View.GONE
+
             // 多选删除的勾选框：平时藏着，进了多选才每行都亮出来
             checkBox = v.findViewById(R.id.itemCheck)
             checkBox.visibility = if (this@MainActivity.multiSelectOn) View.VISIBLE else View.GONE
@@ -2384,6 +2408,7 @@ class MainActivity : Activity() {
             soundLabelBtn.setOnClickListener { bound?.let { this@MainActivity.onSound(it) } }
             // 把「这一行」一起交给下面两个动作：提示框被取消（或点「先不了」）时，
             // 这一行要自己滑回原位，别一直敞着操作层留在那儿。
+            videoBtn.setOnClickListener { bound?.let { this@MainActivity.onVideo(it) } }
             editBtn.setOnClickListener { bound?.let { this@MainActivity.onEdit(it, this@CountdownRow) } }
             deleteBtn.setOnClickListener { bound?.let { this@MainActivity.onDelete(it, this@CountdownRow) } }
             // v177：华都云境悦府购买正计时的「暂停 / 开始」（玻璃质感，与 GTA6 展开悬浮窗同一路数）
@@ -2442,7 +2467,8 @@ class MainActivity : Activity() {
                 actionsWidth = w
                 return
             }
-            actionsWidth = editBtn.width + deleteBtn.width + dp(24)
+            val videoW = if (videoBtn.visibility == View.VISIBLE) videoBtn.width + dp(6) else 0
+            actionsWidth = videoW + editBtn.width + deleteBtn.width + dp(24)
             if (actionsWidth < dp(72)) actionsWidth = dp(72) // 至少能露出一颗按钮
         }
 
