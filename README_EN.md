@@ -23,114 +23,24 @@ so you only need to glance at it to check how much time is left.
 
 ---
 
-## Current Version & Recent Updates (v1.0.0.88)
+## Current Version & Recent Updates (v1.0.0.63)
 
-> Latest version: **v1.0.0.88** (versionCode 226). Download the latest APK from
+> Latest version: **v1.0.0.63** (versionCode 191). Download the latest APK from
 > [Releases](https://github.com/baigao110/daojishi/releases/latest) and install directly.
 
-What changed in v1.0.0.88:
+What changed in v1.0.0.63:
 
-- **Video plays for a full day, with playback controls**: crosstalk / sketch clips now run for a fixed 24 hours instead of following the timer's remaining time; short clips are chained randomly until the day is up. A new glass control bar at the bottom offers rewind 15s, pause / resume, forward 15s and playback speed (1x → 1.5x → 2x); the top-left progress and Chinese subtitles still update live.
-- **Refresh clips online with live progress**: a matching "联网" (network) button sits next to Video. Tapping it downloads fresh video material from the web and replaces the local clips, so the next playback uses the new material. While updating, the card shows live "downloaded / total" bytes; tap that line to switch to a live percentage, tap again to switch back. It hides itself when done.
-
-What changed in v1.0.0.87:
-
-- **Video starts instantly, always with Chinese subtitles**: the crosstalk / sketch clips are now bundled inside the app itself, so once installed they live on your phone. Tapping Video reads only local files — no network download, no "loading" wait, instant playback with no buffering or stutter. Every clip carries Chinese subtitles: on top of any burned-in captions, an independent Chinese subtitle track is overlaid, so even a clip without built-in captions still shows subtitles automatically. Playback length still follows the timer, chaining random clips if needed; resume, progress display and styling are unchanged.
-
-What changed in v1.0.0.86:
-
-- **Video progress shown as years / months / days, with resume**: for timers longer than 24 hours, the top-left "elapsed / total" overlay no longer shows a huge hour count — it splits the duration into years, months, days, hours, minutes and seconds (a 9999-year timer reads about 9998y 9m 16d 13h 30m 0s). Timers under 24 hours keep the usual MM:SS / HH:MM:SS. If you exit or close a video early, tapping the Video button again shows a matching glass dialog offering "Continue" (resume from the saved position) or "Play a new video" (pick a fresh random clip); the saved position is cleared automatically when the timer ends.
-
-What changed in v1.0.0.85:
-
-- **Video button moved into the button row**: the timer's "Video" button is no longer in the swipe-revealed actions — it now sits on the card itself next to the Animation and Color buttons, with the same glass-chip style. Playback is unchanged: random online crosstalk / sketch clips run for the timer's remaining time, chaining more clips as needed and prefetching to private cache so switching never waits on the network.
-
-What changed in v1.0.0.83:
-
-- **Timers can play video**: timer cards gain a "Video" button in the swipe-revealed actions (timers only). It randomly plays an online crosstalk / sketch clip with burned-in Chinese subtitles for exactly the timer's remaining time — 1 minute left means a 1-minute video, 30 seconds means 30 seconds, and even 9999 years keeps playing to the end. Short clips are chained randomly until the timer expires; each clip is fully downloaded to private cache before playback and the next two are prefetched in the background, so switching never waits on the network. The top-left glass overlay shows "elapsed / total" live; close it any time from the top-right.
-
-What changed in v1.0.0.82:
-
-- **Type the timer amount directly**: the amount dropdown now has a "direct input" field and a "Use" button at the top — type a number and tap Use (or press Enter) instead of scrolling through thousands of entries. The allowed range follows the unit (year 1–9999 / month 1–12 / day 1–31 / hour·minute·second 1–60); empty or out-of-range values are rejected with a hint. Picking from the list still works as before, and the end time is still previewed live, down to the second.
-
-What changed in v1.0.0.81:
-
-- **Amount range follows the unit**: pick 年 (year) and the number goes 1–9999; 月 (month) 1–12; 日 (day) 1–31; 时 / 分 / 秒 (hour / minute / second) 1–60. Changing the unit clamps the current number into the new range (99 becomes 12 when switching to months), so an unavailable value is never shown. Long lists (years) use a recycling list that scrolls smoothly and opens near the current value. The future end time is still previewed live, down to the second.
-
-What changed in v1.0.0.80:
-
-- **Timer refinements**: the bottom-right "＋" fan menu now uses a larger radius, leaving about 16dp of clear space between the round buttons so they are no longer easy to mis-tap. In the timer dialog, the 年 / 月 / 日 / 时 / 分 / 秒 dropdown now opens right against its button (only 2dp apart) and scrolls with a half-screen cap when there are many entries. The amount is now chosen from the same glass dropdown (1–120) instead of being typed in; the future end time is still previewed live, "OK" starts the timer and "Cancel" changes nothing.
-
-What changed in v1.0.0.79:
-
-- **Timer in the plus menu**: tap the bottom-right "＋" → "计时器" to open the same glass dialog. Enter a number and pick 年 / 月 / 日 / 时 / 分 / 秒 (year / month / day / hour / minute / second) from the dropdown; the exact future end time is previewed live (5 minutes shows five minutes from now, change it to 7 and it updates immediately). "OK" creates a second-precise countdown starting at that moment; "Cancel" adds nothing and leaves the list untouched. Colors, display modes, animations, remarks, sounds, floating windows and lock-screen notifications all behave exactly like any other countdown.
-
-What changed in v1.0.0.78:
-
-- **Cleaner screens**: removed the default-visible white explanatory paragraphs from the About page (screen-on, lock-screen notifications, resident medicine notification, update prompt mode, time format and known limitations) so only switches, selectors and live status remain. Removed the long help text and cloud description from the medicine calendar — the cloud line now only shows the last backup time and backup count. Also removed the default-visible white explanation blocks from the medicine reminder and add/edit pages. Titles, buttons, calendar records, statistics, confirmation dialogs and the on-demand "Help" dialog are all unchanged.
-
-What changed in v1.0.0.77:
-
-- **Cloud backups can be deleted, and restore selection is fixed**: the restore confirmation dialog now keeps its selected state correct — the first backup is really checked by default, and choosing another backup makes the highlighted item and the restored backup the same one. A "Delete records" button appears in the medicine calendar only when the cloud has at least one backup. It opens the same glass confirmation dialog, lists each backup with its time and normal / makeup day counts, and deletes one or more checked backups from the cloud. Deleting never changes local medicine records, and the backup count / button visibility refresh immediately. Backup, restore and delete are all token-free.
-
-What changed in v1.0.0.76:
-
-- **No GitHub token for cloud backups**: backups and restores now read/write a fixed cloud file. The token field is gone from the app — nothing to fill in, no `public_repo` scope, no recovery code. Tap "Backup records" and confirm to append a new backup; tap "Restore records" to pick one. Both buttons keep the same glass style and confirmation dialogs. Nothing to fill in after reinstalling or switching phones, and older backups are kept.
-
-What changed in v1.0.0.75:
-
-- **Multiple cloud backups for medicine records**: tapping "Backup records" appends a complete backup
-  (creation time, normal / makeup day counts, second-precise times) to the fixed repository file
-  `medicine-records.json`. Older backups are never overwritten. Backups happen only after you confirm
-  the dialog; record changes no longer overwrite the cloud copy automatically. A GitHub token with the
-  `public_repo` scope is needed for backups (stored on the device only — never logged or bundled).
-- **Matching button style and confirmation dialogs**: "Backup records" and "Restore records" now use
-  the same glass-cyan style as the other buttons, and both open a confirmation dialog. If the cloud has
-  no backup, the backup dialog says "There are no medicine backups in the cloud. Back up the medicine
-  records now?" If backups exist, each one is listed with its time and normal / makeup day counts.
-- **Pick any backup to restore**: with no cloud backup, the restore dialog says restoration is not
-  possible and closes on "OK". With backups available, each is listed with its time and normal /
-  makeup day counts; select one and tap OK to restore, and the medicine calendar refreshes immediately.
-  Restore is fully anonymous — nothing to fill in after reinstalling or switching phones.
-- **Year in the note and name updates on rollover**: all 48 solar-term countdowns plus New Year's Eve
-  and Chinese New Year's Day now refresh the year in both their note and their title when they roll
-  into the next year (e.g. "2026年小寒倒计时 / 距离2026年小寒…" becomes "2027年小寒倒计时 /
-  距离2027年小寒…"). New Year's Eve and New Year's Day gain the year in their names too. The card,
-  the edit screen and the floating window share the same data, so all of them change together.
-- **Your own text is kept**: titles and notes you edited yourself are never overwritten — only the
-  factory title, the default note (or a note still carrying the old year) is updated.
-- **New Year's Eve and New Year's Day moved up**: they now sit immediately after "This Year" and
-  before the 48 solar terms (starting with 小寒). Factory order: every minute → … → Double 12 →
-  This Year → New Year's Eve → New Year's Day → 48 solar terms. Upgrades and devices with a custom
-  order are rearranged automatically.
-- **Solar-term titles follow the year**: when one of the 48 solar-term countdowns rolls into the
-  next year, the year in its title updates automatically (e.g. "2026年小寒倒计时" becomes
-  "2027年小寒倒计时") on both the card and the floating window; names you edited yourself are kept.
-- **All 48 solar-term countdowns moved**: the 48 entries for 2026 / 2027 no longer sit at the top of
-  the list; they now come right after the "This Year" countdown, in solar-term order.
-- **Added Lunar New Year's Eve and Chinese New Year's Day**: both sit after "This Year" and before
-  the 48 solar terms. New Year's Day uses authoritative dates for 2022–2050 (New Year's Eve is
-  the day before), with a 19-year-cycle fallback for later years.
-- **Both match the "This Year" countdown exactly**: all 12 display modes (standard = days hours
-  minutes seconds), editable color, tick animation, remark, sound and opacity, with mode / theme
-  color / remark synced to the floating window. At zero they auto-advance to the next year instead
-  of freezing at 0.
-- **Added the 24 Solar Terms countdown of China (2026 / 2027, 48 entries)**: the 24 terms of 2026 use
-  the precise moments published by the Purple Mountain Observatory; the 24 terms of 2027 are cross-checked
-  to the minute against multiple calendars. Each entry is fully identical to the ordinary per-second
-  countdown — all 12 display modes available, with editable color, tick animation, remark and sound,
-  and all features and styling synced to the floating window.
-- **Solar-term countdowns auto-advance to the next year at zero**: after a term's moment passes, the
-  target automatically rolls to the same term next year instead of freezing at 0; the year and time in
-  the remark update along with it.
-- **Medicine calendar make-up / undo now ask for confirmation**: both pop the same dark-glass dialog
-  (Yes / No); a make-up is stamped with the exact current time, marked with a "补" badge in the calendar
-  and records to distinguish it from normal entries, and the month shows how many days were made up
-  versus normally recorded.
-- **Medicine records are precise to the second and include the weekday**: "yyyy年mm月dd日 星期x hh时:mm分:ss秒".
-- **Diagnostic buttons auto-hide by state**: notification check-up, medicine background check, allow
-  background run, and enable notifications — each hides itself when everything is OK; if a check errors
-  out it is never wrongly hidden, and a "manual notification check" fallback button is shown instead.
+- **Removed the entire "华都云境悦府" (Huadu Yunjiang Yuefu) countdown set**: including the purchase
+  count-up timer and the 12~31-day entries. They disappear from both the main list and the floating
+  window, cannot be recovered, and won't come back after a reinstall. All other features and the glass
+  theme stay unchanged.
+- **Three screen-keep-on toggles now default to ON**: UI keep-on, floating-window keep-on, and
+  lock-screen notification keep-on (users who changed them keep their own setting).
+- **Note time format now defaults to 12-hour** (was 24-hour).
+- **About page "项目主页" renamed to "倒计时的项目主页"**; tapping it copies the exact URL and pops up
+  a browser chooser (the URL is no longer shown on the page).
+- **New contact line**: below the homepage on the About page, "联系方式：baigao110@qq.com" was added —
+  tapping it copies the email to the clipboard for use elsewhere.
 
 Full update history: [Releases](https://github.com/baigao110/daojishi/releases).
 
@@ -159,8 +69,7 @@ Full update history: [Releases](https://github.com/baigao110/daojishi/releases).
 ### Countdown management
 
 - **Free add / edit / delete**: title, target date-time and note are all editable
-- **Timer (v1.0.0.79, refined in v1.0.0.88)**: bottom-right "＋" → timer, pick the amount and the year / month / day / hour / minute / second from two matching glass dropdowns, with the future end time previewed live. The number range depends on the unit: year 1–9999 / month 1–12 / day 1–31 / hour·minute·second 1–60, and the amount dropdown also lets you type a number and tap "Use". Timer cards have "Video" and "联网" buttons next to Animation and Color: Video plays bundled crosstalk / sketches instantly offline with Chinese subtitles for a fixed 24 hours, chaining clips as needed, resumable after exit, with rewind / pause / forward / speed controls; 联网 refreshes the clips from the web with live download progress that can be tapped to show a percentage. Dropdowns hug their buttons, and the fan-menu buttons have wider spacing. OK creates a second-precise countdown; Cancel leaves the list untouched
-- **12 display modes** (cycle through them with the 「模式」 Mode button on a card; the mode always
+- **8 display modes** (cycle through them with the 「模式」 Mode button on a card; the mode always
   outputs the unit you picked — the format never changes automatically with the remaining time):
 
   | Mode | Example |
@@ -173,10 +82,6 @@ Full update history: [Releases](https://github.com/baigao110/daojishi/releases).
   | Hours : Minutes : Seconds | 08:20:15 |
   | Days Hours Minutes Seconds | 25天08:20:15 |
   | Days Hours Minutes | 25天08:20 |
-  | Minutes : Seconds | 36320分15秒 |
-  | Weeks | 3周 |
-  | Weeks Days Hours Minutes Seconds | 3周5天08:20:15 |
-  | Milliseconds | 2179215000毫秒 |
 
 - **8 tick animations** (cycle with the 「动画」 Animation button): none / zoom / evaporate / fall /
   pixelate / shatter / burn / shockwave — the animation only affects the **last digit**, and only
@@ -210,13 +115,6 @@ Full update history: [Releases](https://github.com/baigao110/daojishi/releases).
   light red = missed, amber outline = today; future days cannot be recorded
   - Use the ‹ › arrows on top to change month; the bottom buttons record / undo today in one tap
   - Tap a past or today's cell to back-fill or undo a record
-- **Cloud backup (v1.0.0.77)**: multiple backups are kept in a fixed cloud file. Tap "Backup records"
-  to confirm and append one; tap "Restore records" to see every backup's time and normal / makeup day
-  counts and pick one to restore (the first one is checked by default, and tapping another one really
-  switches the restored backup). When backups exist, "Delete records" appears: the confirmation dialog
-  lists every backup's time and normal / makeup day counts, and one or more checked backups can be
-  deleted from the cloud. Deleting never touches local medicine records. Backup, restore and delete are
-  all anonymous — no token, recovery code or cloud address needed.
 - **It keeps reminding after you exit / close the app** (four layers of protection):
   - ① System alarm clock (`setAlarmClock`): highest priority, survives battery saver (Doze) and
     needs no exact-alarm permission
@@ -245,17 +143,14 @@ Full update history: [Releases](https://github.com/baigao110/daojishi/releases).
 
 ### Built-in countdowns
 
-Built in: **every minute, every 5 minutes, every 10 minutes, every half hour, hourly, daily,
-weekly, monthly, this year, Nov 22 midnight, Nov 22 13:30, Double 12, Lunar New Year's Eve,
-Chinese New Year's Day and the 48 solar terms of 2026 / 2027**. In the factory order, "This Year"
-is followed by New Year's Eve, New Year's Day and then the 48 solar terms (starting with 小寒).
+Six come built in: **daily, hourly, every half hour, weekly, monthly, GTA6
+(2026-11-19 08:00:00)**
 
-> Note: the entire "华都云境悦府" (Huadu Yunjiang Yuefu) countdown set, GTA6 and Double 11 were
-> removed and are no longer built in.
+> Note: the entire "华都云境悦府" (Huadu Yunjiang Yuefu) countdown set was removed in v1.0.0.63 and is
+> no longer built in.
 
-- Rolling types (every minute / every 5 minutes / every 10 minutes / every half hour / hourly /
-  daily / weekly / monthly / this year) recompute their target automatically; fixed types stop at 0,
-  while solar terms, New Year's Eve and New Year's Day advance to the same moment next year at zero
+- Rolling types (daily / weekly / monthly) recompute their target every day, week or month;
+  fixed types stop at 0 when due and never roll into the next cycle
 - The weekly countdown targets the **next Monday 00:00:00**, i.e. the moment this week ends
   (Monday is the first day of the week)
 - Built-in entries **can be deleted and edited**, and they **always stay built-in** — editing the
@@ -263,7 +158,7 @@ is followed by New Year's Eve, New Year's Day and then the 48 solar terms (start
 - Deleting stores a **settings snapshot**, so restoring via 「恢复内置」 Restore built-ins from the 「＋」 menu
   brings back that entry's theme color, display mode, animation, sound, floating-window setting and
   note as they were, and only recomputes the target time
-- When all built-in entries are back in the list, the 「恢复内置」 menu item hides itself
+- When all six built-in entries are back in the list, the 「恢复内置」 menu item hides itself
 
 #### Display modes of built-in countdowns
 
@@ -379,7 +274,7 @@ for it, so it is not downgraded.
   ticks every countdown at once, the other clears them all and leaves multi-select.
 | "Select all" in the bar | Tick every countdown at once; "Deselect all" clears |
 
-| 「＋」 bottom-right | Fans out: Add countdown / Timer / About / Restore built-ins (only shown when something is missing) |
+| 「＋」 bottom-right | Fans out: Add countdown / About / Restore built-ins (only shown when something is missing) |
 | About page | Check for update / **说明** Help / Changelog / Enable notifications / Test notification / Allow background activity / **更新提示方式** Update prompt mode / **通知体检** Notification checkup |
 | About · Medicine reminder | Toggle (on / off) · Reminder time (daily) · Next reminder (once) · Medicine calendar · Test reminder · Background self-check |
 
@@ -416,7 +311,6 @@ CountdownAndroid/
 │  ├─ UpdateCheckJobService.kt  JobScheduler background check
 │  ├─ UpdateCheckReceiver.kt    AlarmManager background check (fallback)
 │  ├─ MedicineReminder.kt       Medicine reminder: toggle / time / records / alarms / notifications
-│  ├─ MedicineCloudSync.kt      Token-free cloud read / write / restore / selective delete of medicine records
 │  ├─ MedicineAlarmReceiver.kt  Medicine alarm: sends the notification when due, records on 「已吃药」
 │  ├─ MedicineCheckJobService.kt  Background inspection: remount alarms, fire missed reminders
 │  ├─ MedicineCalendarActivity.kt  Medicine calendar (month view of taken / missed, back-fillable)
