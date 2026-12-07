@@ -1,0 +1,165 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v1.0.0.83：计时器随机相声 / 小品播放页。视频铺满屏幕，左上角常显「本段已播 / 本段总长」。 -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#000000">
+
+    <VideoView
+        android:id="@+id/timerVideoView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_gravity="center" />
+
+    <!-- 左上角：实时进度 / 总时长 + 当前片名（同款玻璃底，深色视频上也看得清） -->
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|start"
+        android:layout_marginStart="12dp"
+        android:layout_marginTop="12dp"
+        android:background="@drawable/glass_card_strong"
+        android:orientation="vertical"
+        android:paddingStart="12dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="10dp">
+
+        <TextView
+            android:id="@+id/timerVideoProgress"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="00:00 / 00:00"
+            android:textColor="#00FFFF"
+            android:textSize="15sp"
+            android:textStyle="bold"
+            android:maxWidth="300dp"
+            android:maxLines="2"
+            android:ellipsize="none" />
+
+        <TextView
+            android:id="@+id/timerVideoTitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:text="随机相声 / 小品"
+            android:textColor="#FFEAF6FF"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <!-- v1.0.0.87：中文字幕轨 —— 视频画面无字幕时也保证有中文字幕 -->
+    <TextView
+        android:id="@+id/timerVideoSubtitle"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginStart="24dp"
+        android:layout_marginEnd="24dp"
+        android:layout_marginBottom="28dp"
+        android:background="@drawable/glass_card_strong"
+        android:gravity="center"
+        android:maxWidth="560dp"
+        android:paddingStart="16dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="8dp"
+        android:text=""
+        android:textColor="#FFFFFFFF"
+        android:textSize="17sp"
+        android:textStyle="bold"
+        android:shadowColor="#000000"
+        android:shadowDx="1"
+        android:shadowDy="1"
+        android:shadowRadius="3" />
+
+    <!-- v1.0.0.88：本地播放控制条 —— 快退 15 秒 / 暂停继续 / 快进 15 秒 / 倍速 -->
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="86dp"
+        android:background="@drawable/glass_card_strong"
+        android:orientation="horizontal"
+        android:padding="6dp">
+
+        <Button
+            android:id="@+id/timerVideoRewind"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/glass_chip"
+            android:minHeight="0dp"
+            android:minWidth="0dp"
+            android:padding="8dp"
+            android:text="快退15秒"
+            android:textColor="#FFEAF6FF"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/timerVideoPlayPause"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/glass_chip"
+            android:minHeight="0dp"
+            android:minWidth="0dp"
+            android:padding="8dp"
+            android:text="暂停"
+            android:textColor="#FFEAF6FF"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/timerVideoForward"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/glass_chip"
+            android:minHeight="0dp"
+            android:minWidth="0dp"
+            android:padding="8dp"
+            android:text="快进15秒"
+            android:textColor="#FFEAF6FF"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/timerVideoSpeed"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/glass_chip"
+            android:minHeight="0dp"
+            android:minWidth="0dp"
+            android:padding="8dp"
+            android:text="倍速 1.0倍"
+            android:textColor="#FFEAF6FF"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <!-- 下载 / 错误提示：下载完成后自动隐藏 -->
+    <TextView
+        android:id="@+id/timerVideoLoading"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:background="@drawable/glass_card_strong"
+        android:padding="16dp"
+        android:text="正在准备视频…"
+        android:textColor="#FFEAF6FF"
+        android:textSize="14sp" />
+
+    <Button
+        android:id="@+id/timerVideoClose"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="12dp"
+        android:layout_marginEnd="12dp"
+        android:background="@drawable/glass_chip"
+        android:minHeight="0dp"
+        android:minWidth="0dp"
+        android:padding="8dp"
+        android:text="关闭"
+        android:textColor="#FFEAF6FF"
+        android:textSize="12sp" />
+</FrameLayout>
