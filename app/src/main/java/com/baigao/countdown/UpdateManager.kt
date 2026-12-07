@@ -394,12 +394,15 @@ object UpdateManager {
         return tv
     }
 
-    /** 「标签：值」一行（标签灰、值白）。 */
+    /** 「标签：值」一行（v1.0.0.96：标签亮青、值纯白加粗，深色玻璃底上更清楚）。 */
     private fun kvRow(ctx: Context, label: String, value: String): LinearLayout {
         val row = LinearLayout(ctx)
         row.orientation = LinearLayout.HORIZONTAL
-        row.addView(bodyText(ctx, "$label：", 14f, 0xFF9AA0B5.toInt()))
-        row.addView(bodyText(ctx, value, 14f, 0xFFE6E6F0.toInt()))
+        val labelTv = bodyText(ctx, "$label：", 15f, 0xFF8FE3FF.toInt())
+        val valueTv = bodyText(ctx, value, 15f, 0xFFFFFFFF.toInt())
+        valueTv.setTypeface(valueTv.typeface, Typeface.BOLD)
+        row.addView(labelTv)
+        row.addView(valueTv)
         return row
     }
 
@@ -660,7 +663,7 @@ object UpdateManager {
         }
     }
 
-    /** 更新提示的内容：发布日期 / 当前版本 / 安装包大小 / 更新日志（对话框与更新页共用）。 */
+    /** 更新提示的内容：发布日期 / 当前版本 / 安装包总大小（v1.0.0.96 起不再显示更新日志说明）。 */
     fun fillUpdateContent(ctx: Context, host: LinearLayout, info: UpdateInfo) {
         refreshCurrentVersion(ctx)
         host.addView(kvRow(ctx, "发布日期", info.date.ifEmpty { "未知" }))
@@ -670,8 +673,6 @@ object UpdateManager {
             tag = TAG_SIZE_ROW
             host.addView(this)
         }
-        host.addView(sectionTitle(ctx, "更新日志"))
-        host.addView(bodyText(ctx, if (info.note.isBlank()) "暂时没有更新说明哦" else info.note))
     }
 
     /** v1.0.0.95：HEAD 探测拿到大小后，只改「安装包总大小」这一行的值，不动其它内容。 */
@@ -699,15 +700,12 @@ object UpdateManager {
         info: UpdateInfo,
         onProgress: ((String) -> Unit)? = null,
         canceled: AtomicBoolean = AtomicBoolean(false),
-        /** v1.0.0.93：下载框里常驻的「安装包总大小」行；页面模式由 UpdateActivity 传入。 */
-        sizeTv: TextView? = null,
         onDone: (() -> Unit)? = null
     ) {
         var progressTv: TextView? = null
         var dialog: AlertDialog? = null
-        var localSizeTv = sizeTv
-        // v1.0.0.93：总大小一出现下载框就显示，不等服务器响应，也不藏在更新日志页里。
-        val initialSizeText = "安装包总大小：${sizeLabel(info.apkSize)}"
+        // v1.0.0.96：下载框不再单独显示「安装包总大小」行，只留进度
+        // 「已下载 X / 总大小 Y（百分比）」；总大小仍在进度行里按 1000 进位显示。
         if (onProgress == null) {
             dialog = showStyledDialog(
                 activity = activity,
@@ -717,15 +715,10 @@ object UpdateManager {
                 cancelable = false,
                 onPositive = { canceled.set(true) }
             ) { host ->
-                val stv = bodyText(activity, initialSizeText)
-                localSizeTv = stv
-                host.addView(stv)
                 val tv = bodyText(activity, "准备中…")
                 progressTv = tv
                 host.addView(tv)
             }
-        } else {
-            localSizeTv?.text = initialSizeText
         }
 
         Thread {
@@ -735,18 +728,10 @@ object UpdateManager {
                 val file = File(dir, "app.apk")
                 if (file.exists()) file.delete()
 
-                // v1.0.0.93：更新信息没带大小（老版本 update.json / GitHub 没给 size）时，
-                // 先 HEAD 问一下服务器，保证下载框里那行总大小不是「未知」。
+                // 更新信息没带大小（老版本 update.json / GitHub 没给 size）时，
+                // 先 HEAD 问一下服务器，用来兜底进度百分比的分母。
                 var knownSize = info.apkSize
-                if (knownSize <= 0) {
-                    knownSize = probeApkSize(info.apkUrl)
-                    if (knownSize > 0) {
-                        val t = "安装包总大小：${sizeLabel(knownSize)}"
-                        handler.post {
-                            localSizeTv?.text = t
-                        }
-                    }
-                }
+                if (knownSize <= 0) knownSize = probeApkSize(info.apkUrl)
 
                 val conn = URL(info.apkUrl).openConnection() as HttpURLConnection
                 conn.connectTimeout = 15000
@@ -758,10 +743,6 @@ object UpdateManager {
                 var total = conn.contentLength.toLong()
                 // 服务器偶尔不给 Content-Length，退回更新信息 / HEAD 拿到的总大小
                 if (total <= 0) total = knownSize
-                if (total > 0) {
-                    val t = "安装包总大小：${sizeLabel(total)}"
-                    handler.post { localSizeTv?.text = t }
-                }
                 handler.post {
                     val txt = "正在下载…"
                     if (onProgress != null) onProgress(txt) else progressTv?.text = txt
@@ -877,6 +858,7 @@ object UpdateManager {
      * 只有一条的那天直接铺开显示、不显示箭头。
      */
         private val CHANGELOG = listOf(
+        ChangelogItem("v1.0.0.96", "2026-12-07-v233", "更新提示页更清爽 📦 —— ① 发现新版本的卡片里删掉橘黄色的「更新日志」小标题和下面那段说明文字，只留发布日期 / 当前版本 / 安装包总大小三行；这三行文字改成亮青色标签 + 纯白加粗数字，深色玻璃底上更看得清。② 下载框里去掉单独一行的「安装包总大小」，只保留「已经下载 X / 总大小 Y（百分比）」这一行进度，进度条更干净。③ 大小仍按 1000 进位显示（1000KB → 1MB、1000MB → 1GB），拿不到大小时照旧自动问服务器。④ 覆盖安装即可 💙"),
         ChangelogItem("v1.0.0.95", "2026-12-07-v232", "安装包大小显示更稳 📦 —— ① 下载框里「安装包总大小」单独一行常驻，打开下载就显示；更新提示页同样显示「安装包总大小」，与按钮上的大小口径一致。② 两处都按 1000 进位：超过 1000KB 显示 MB、超过 1000MB 显示 GB，下载进度「已下载 / 总大小（百分比）」两边同单位。③ 老版本接口没带大小时，更新提示页一打开就后台向服务器问一次，问到就自动回填总大小和「马上更新」按钮，不再停在那儿显示「大小未知」；小数点格式固定，不受系统语言影响。④ 覆盖安装即可 💙"),
         ChangelogItem("v1.0.0.93", "2026-12-07-v231", "安装包大小一眼看清 📦 —— ① 下载框里「安装包总大小」单独一行常驻，打开下载就显示，不藏在更新说明里；更新按钮上也直接标出总大小。② 大小统一按 1000 进位：够 1000 就换更大的单位——超过 1000KB 显示 MB、超过 1000MB 显示 GB，更新提示页与下载进度框同步生效，不再固定按 1024 只写 MB。③ 下载进度「已下载 / 总大小（百分比）」两边用同一单位，读起来更直观；大小拿不到时自动向服务器问一次。④ 覆盖安装即可 💙"),
         ChangelogItem("v1.0.0.92", "2026-12-07-v230", "退出不闪退，素材必完整，下载看得见大小 ⬇️ —— ① 修掉退出视频页闪退：退出时先摘掉 VideoView 的 prepared / 错误 / 播放完成回调、停掉刷新和取段线程，再停播放器，所有回调统一兜异常，不再让系统解码器崩在已释放的播放器上。② 修掉更新素材闪退：去掉 v1.0.0.91 新加的 MediaMetadataRetriever（部分机型 native 解码会崩），改成纯字节长度判定——每段至少 4MB 且与服务器长度一致才认完整版，内置 40 秒片段进不来；每段失败自动重试一次。③ 更新仍走原子换名 + 失败自愈，遇到弱网整轮回滚、字幕映射一起还原，绝不留半截视频。④ 播放页中文字幕从 200dp 再上移到 260dp。⑤ 更新提示页和下载进度框都显示 APK 总大小，下载中显示「已下载 / 总大小（百分比）」。⑥ 覆盖安装即可 💙"),
