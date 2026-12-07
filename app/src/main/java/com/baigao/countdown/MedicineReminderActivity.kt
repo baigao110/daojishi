@@ -178,8 +178,6 @@ class MedicineReminderActivity : Activity() {
         medStateTv.visibility = medVis
         medRowCalendar.visibility = medVis
         medRowTools.visibility = medVis
-        // 「后台自检」：吃药后台这一条链路都正常就收起入口，有问题 / 判定出错才显示
-        medCheckBtn.visibility = if (on && medicineSelfCheckAllOk()) View.GONE else View.VISIBLE
         val n = MedicineReminder.timesPerDay(this)
         medTimeBtn.text = if (n >= 2) "吃药时间（每天 $n 次哦）" else "首剂时间 ${MedicineReminder.timeText(this)}"
         medTimesSpinner.setSelection((n - 1).coerceIn(0, 3))
@@ -188,23 +186,6 @@ class MedicineReminderActivity : Activity() {
         medScheduleTv.visibility = medVis
         medStateTv.text = MedicineReminder.statusText(this)
         medNextBtn.text = "下次提醒\n${MedicineReminder.nextTriggerText(this)}"
-    }
-
-    /**
-     * 吃药后台自检是否「全部正常」——决定要不要收起「后台自检」按钮。
-     * 与自检弹窗里列出的每一项对齐：通知体检（权限 / 渠道 / 精确闹钟 / 电池 / 后台限制 / 巡检）
-     * 全过、通知权限已开、电池优化已关、守护服务不是「未运行」、且没有「到点被权限拦下」的记录。
-     * 任何一项判定出错都按「不正常」处理（宁可多显示，绝不误藏入口）。
-     */
-    private fun medicineSelfCheckAllOk(): Boolean = try {
-        val guard = NotifyGuard.checkSafe(this)
-        guard.allOk && !guard.error &&
-                UpdateNotifier.hasPermission(this) &&
-                !batteryOptimized() &&
-                MedicineReminder.lastBlockedText(this).isEmpty() &&
-                !MedicineReminder.guardStatusText(this).startsWith("守护服务：未运行")
-    } catch (_: Throwable) {
-        false
     }
 
     /** 吃药时间面板：编辑每天各次的时刻与「服药时机」；2 次及以上时首剂时间按钮即变为它。 */
@@ -285,7 +266,7 @@ class MedicineReminderActivity : Activity() {
         lines.add("每日重复闹钟 + 每小时守护 + 15 分钟巡检；划掉应用卡片")
         lines.add("会立刻重挂闹钟并复活守护服务，亮屏 / 解锁 / 充电 / 改时间")
         lines.add("时也会自动把整条链路接回来、补上漏掉的剂次，像系统闹钟")
-        lines.add("一样接着提醒。通知栏「吃药提醒守护中」当天吃过药就会自动收起，也能点「关闭守护」手动关掉。")
+        lines.add("一样接着提醒。通知栏「吃药提醒守护中」是静默常驻的，别关掉哦。")
         // 通知体检：把「权限 / 渠道 / 后台」这些看不见的闸门一并告知，
         // 否则用户只能猜——而这些环节任何一个断了，代码层面都是彻底静默的。
         val bad = NotifyGuard.lines(this).filter { it.startsWith("✖") }
@@ -343,7 +324,7 @@ class MedicineReminderActivity : Activity() {
             "现在划掉应用卡片也能提醒啦；要是这样还收不到，一般是系统把后台冻住了：",
             "  · 系统设置 → 应用管理 → 本应用，把「自启动 / 后台运行」打开哦",
             "  · 把本应用的电池优化关掉，并给本应用加「后台锁定 / 后台保护」",
-            "  · 通知栏那条「吃药提醒守护中」当天吃过药会自动收起，也可点「关闭守护」关掉"
+            "  · 通知栏那条「吃药提醒守护中」别关掉哦"
         ).joinToString("\n")
         val needBattery = batteryOptimized()
         UpdateManager.showStyledDialog(
