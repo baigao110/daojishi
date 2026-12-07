@@ -2,6 +2,7 @@ package com.baigao.countdown
 
 import android.app.Activity
 import android.content.Context
+import android.media.MediaPlayer
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -14,6 +15,8 @@ import android.widget.VideoView
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
 
@@ -27,11 +30,13 @@ object TimerVideoClips {
     data class Clip(
         val title: String,
         val asset: String,          // assets/timer_videos/ 下的文件名
+        val url: String,            // v1.0.0.88：联网更新素材用的网络直链
         val subtitles: List<String> // 中文字幕轨，按时间轴轮播
     )
 
     val CLIPS = listOf(
-        Clip("相声《要条件》", "yaotiaojian.mp4", listOf(
+        Clip("相声《要条件》", "yaotiaojian.mp4",
+            "https://vd2.bdstatic.com/mda-kgah4byryi8gsqk8/v1-cae/mda-kgah4byryi8gsqk8.mp4", listOf(
             "要说找对象啊，那可得讲条件",
             "条件这东西，得一样一样地来",
             "先说人品，再谈才华",
@@ -43,7 +48,8 @@ object TimerVideoClips {
             "说到底，合适的才是最好的",
             "您猜怎么着，还真就成了"
         )),
-        Clip("相声《我的儿子》", "woerdeerzi.mp4", listOf(
+        Clip("相声《我的儿子》", "woerdeerzi.mp4",
+            "https://vdse.bdstatic.com//f27179e048a85dd2f00d16f6a13ac370.mp4", listOf(
             "我这个儿子啊，从小就机灵",
             "别人家的孩子，那叫别人家的",
             "我家这小子，也有出息的那天",
@@ -55,7 +61,8 @@ object TimerVideoClips {
             "这小子，还真给我长脸",
             "这就是我的儿子，我骄傲"
         )),
-        Clip("小品《狗不理包子》", "goubuli.mp4", listOf(
+        Clip("小品《狗不理包子》", "goubuli.mp4",
+            "https://vd2.bdstatic.com/mda-jdqwqnk1xxszhw8c/mda-jdqwqnk1xxszhw8c.mp4", listOf(
             "天津包子，那可是出了名的",
             "狗不理这三个字，大有来历",
             "这包子讲究的是皮薄馅大",
@@ -67,7 +74,8 @@ object TimerVideoClips {
             "包子铺的故事，说来话长",
             "好东西啊，值得您排队等"
         )),
-        Clip("相声《两个弄潮儿》", "nongchaoer.mp4", listOf(
+        Clip("相声《两个弄潮儿》", "nongchaoer.mp4",
+            "https://vd3.bdstatic.com/mda-mkqdhm17rs7198m6/hd/cae_h264/1637859905115117938/mda-mkqdhm17rs7198m6.mp4", listOf(
             "时代的浪潮，一波接着一波",
             "咱们俩啊，也算赶上好时候了",
             "弄潮儿就得敢闯敢拼",
@@ -83,17 +91,118 @@ object TimerVideoClips {
 }
 
 /**
- * 计时器卡片的「视频」按钮打开这一页：随机相声 / 小品一直播到计时器归零。
+ * v1.0.0.88：卡片上的「联网」按钮走这里更新视频素材。
+ * 每段先下载到私有目录的临时文件，整段成功后再替换正式文件，播放页读到的永远是完整文件。
+ * 进度回调在后台线程触发，调用方负责切回 UI 线程；同一时刻只允许一轮更新。
+ */
+object VideoLibraryUpdater {
+    private const val PREFS = "timer_video_library"
+    private val busy = AtomicBoolean(false)
+    fun isBusy(): Boolean = busy.get()
+
+    fun lastUpdated(ctx: Context): Long =
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong("updated_at", 0L)
+
+    /** done / total 是累计字节数，index / count 是当前第几段 / 共几段。 */
+    fun update(
+        ctx: Context,
+        onProgress: (done: Long, total: Long, index: Int, count: Int) -> Unit,
+        onDone: (ok: Boolean, message: String) -> Unit
+    ) {
+        if (!busy.compareAndSet(false, true)) {
+            onDone(false, "正在更新中，请稍候")
+            return
+        }
+        Thread {
+            val clips = TimerVideoClips.CLIPS
+            val dir = File(ctx.filesDir, "timer_videos")
+            var okCount = 0
+            try {
+                if (!dir.exists() && !dir.mkdirs()) throw IOException("无法创建视频目录")
+                // 每次更新把几条直链重新洗牌后落到固定文件名，素材组合会跟着变
+                val urls = clips.map { it.url }.shuffled()
+                val sizes = LongArray(clips.size) { -1L }
+                for (i in clips.indices) {
+                    sizes[i] = try {
+                        val c = URL(urls[i]).openConnection() as HttpURLConnection
+                        c.connectTimeout = 12000
+                        c.readTimeout = 12000
+                        c.requestMethod = "HEAD"
+                        c.setRequestProperty("User-Agent", "Mozilla/5.0")
+                        val n = c.contentLength.toLong()
+                        c.disconnect()
+                        if (n > 0) n else -1L
+                    } catch (_: Exception) {
+                        -1L
+                    }
+                }
+                var total = 0L
+                for (i in sizes.indices) {
+                    total += if (sizes[i] > 0) sizes[i] else 12L * 1024 * 1024
+                }
+                var done = 0L
+                for (i in clips.indices) {
+                    val target = File(dir, clips[i].asset)
+                    val tmp = File(dir, clips[i].asset + ".download")
+                    try {
+                        val conn = URL(urls[i]).openConnection() as HttpURLConnection
+                        conn.connectTimeout = 20000
+                        conn.readTimeout = 25000
+                        conn.setRequestProperty("User-Agent", "Mozilla/5.0")
+                        conn.inputStream.use { input ->
+                            FileOutputStream(tmp).use { out ->
+                                val buf = ByteArray(64 * 1024)
+                                while (true) {
+                                    val n = input.read(buf)
+                                    if (n < 0) break
+                                    out.write(buf, 0, n)
+                                    done += n
+                                    onProgress(done, total, i + 1, clips.size)
+                                }
+                            }
+                        }
+                        conn.disconnect()
+                        if (tmp.length() > 1024L) {
+                            tmp.copyTo(target, overwrite = true)
+                            okCount++
+                        }
+                    } catch (_: Exception) {
+                        // 这一段失败就保留原来的文件，继续下一段
+                    } finally {
+                        if (tmp.exists()) tmp.delete()
+                    }
+                    onProgress(done, total, i + 1, clips.size)
+                }
+                ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                    .putLong("updated_at", System.currentTimeMillis()).apply()
+            } catch (_: Exception) {
+                // 连目录都建不了：整轮按失败处理
+            } finally {
+                busy.set(false)
+            }
+            if (okCount == clips.size) onDone(true, "视频素材已更新，下次点开就是新素材")
+            else onDone(false, "更新了 $okCount/${clips.size} 段，其余仍用内置素材")
+        }.apply {
+            isDaemon = true
+            start()
+        }
+    }
+}
+
+/**
+ * 计时器卡片的「视频」按钮打开这一页：随机相声 / 小品固定播 24 小时（v1.0.0.88）。
  *
  * 无加载的关键：视频随 APK 一起装到手机里，点开只是把几 MB 的文件从 assets 复制到私有目录
  * （纯本地 I/O，毫秒级），随后 VideoView 播的就是本地文件，全程不碰网络。
+ * 卡片上的「联网」按钮可以从网络重新更新素材（见 VideoLibraryUpdater），更新完仍走本地播放。
  * 字幕：每段视频配一条中文字幕轨，叠加在画面下方，视频自带字幕时作为补充、无字幕时兜底。
- * 左上角 250ms 刷新「已播 / 计时器总时长」；超 24 小时按「年/月/日/时/分/秒」显示，
- * 9999 年计时器约显示 9998年X月X日X时X分X秒。
+ * 左上角 250ms 刷新「已播 / 总时长」，总时长固定 24 小时；快退 / 暂停 / 快进 / 倍速在底部控制条。
  */
 class VideoTimerActivity : Activity() {
 
     companion object {
+        /** v1.0.0.88：相声 / 小品固定播放 24 小时，与计时器剩余时间不再绑定。 */
+        const val VIDEO_DURATION_MS = 24L * 60L * 60L * 1000L
         const val EXTRA_END_AT = "video_timer_end_at"
         const val EXTRA_TITLE = "video_timer_title"
         const val EXTRA_ID = "video_timer_id"
@@ -141,6 +250,11 @@ class VideoTimerActivity : Activity() {
     private lateinit var titleTv: TextView
     private lateinit var subtitleTv: TextView
     private lateinit var loadingTv: TextView
+    private lateinit var playPauseBtn: Button
+    private lateinit var speedBtn: Button
+    private var mediaPlayer: MediaPlayer? = null
+    private var speed = 1f
+    private var userPaused = false
     private var endAt = 0L
     private var totalMillis = 0L
     private var timerTitle = "计时器"
@@ -174,21 +288,20 @@ class VideoTimerActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        endAt = intent.getLongExtra(EXTRA_END_AT, 0L)
+        val now = System.currentTimeMillis()
         timerTitle = intent.getStringExtra(EXTRA_TITLE) ?: "计时器"
         timerId = intent.getStringExtra(EXTRA_ID) ?: ""
-        if (intent.getBooleanExtra(EXTRA_RESUME, false)) {
-            val st = savedState(this, timerId)
-            resumeUrl = st?.optString("url")
-            resumePos = st?.optInt("pos", 0) ?: 0
-        }
-        totalMillis = endAt - System.currentTimeMillis()
-        useYmd = totalMillis >= 86400000L
-        if (totalMillis < 1000L) {
-            Toast.makeText(this, "这个计时器已经到点了", Toast.LENGTH_SHORT).show()
-            finish()
-            return
-        }
+        val resuming = intent.getBooleanExtra(EXTRA_RESUME, false)
+        val st = if (resuming) savedState(this, timerId) else null
+        resumeUrl = st?.optString("url")
+        resumePos = st?.optInt("pos", 0) ?: 0
+        // v1.0.0.88：固定播 24 小时。续播时沿用上次的视频会话结束时刻；
+        // 旧记录里没有 videoEndAt（或已经过期）就重新开一个 24 小时会话。
+        val savedEnd = st?.optLong("videoEndAt", 0L) ?: 0L
+        endAt = if (resuming && savedEnd > now && savedEnd - now <= VIDEO_DURATION_MS + 60000L)
+            savedEnd else now + VIDEO_DURATION_MS
+        totalMillis = endAt - now
+        useYmd = totalMillis > VIDEO_DURATION_MS
 
         setContentView(R.layout.activity_video_timer)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -203,9 +316,47 @@ class VideoTimerActivity : Activity() {
         loadingTv.text = "正在准备视频…"
         findViewById<Button>(R.id.timerVideoClose).setOnClickListener { finish() }
 
+        // v1.0.0.88：底部本地控制条 —— 快退 15 秒 / 暂停继续 / 快进 15 秒 / 倍速
+        playPauseBtn = findViewById(R.id.timerVideoPlayPause)
+        speedBtn = findViewById(R.id.timerVideoSpeed)
+        findViewById<Button>(R.id.timerVideoRewind).setOnClickListener {
+            val p = try { videoView.currentPosition - 15000 } catch (_: Exception) { 0 }
+            try { videoView.seekTo(p.coerceAtLeast(0)) } catch (_: Exception) {
+            }
+        }
+        findViewById<Button>(R.id.timerVideoForward).setOnClickListener {
+            val p = try { videoView.currentPosition + 15000 } catch (_: Exception) { 0 }
+            val d = try { videoView.duration } catch (_: Exception) { 0 }
+            if (d > 0 && p >= d - 1000) playNext()
+            else try { videoView.seekTo(p) } catch (_: Exception) {
+            }
+        }
+        playPauseBtn.setOnClickListener {
+            if (videoView.isPlaying) {
+                videoView.pause()
+                userPaused = true
+                playPauseBtn.text = "继续"
+            } else {
+                videoView.start()
+                userPaused = false
+                playPauseBtn.text = "暂停"
+            }
+        }
+        speedBtn.setOnClickListener {
+            speed = when (speed) {
+                1f -> 1.5f
+                1.5f -> 2f
+                else -> 1f
+            }
+            speedBtn.text = "倍速 ${speed}倍"
+            applySpeed()
+        }
+
         // VideoView 没有 setLooping()，续播统一交给 onCompletion → playNext()
         videoView.setOnPreparedListener { mp ->
+            mediaPlayer = mp
             mp.setVolume(1f, 1f)
+            applySpeed()
             loadingTv.visibility = View.GONE
             everPlayed = true
             // 选「继续播放」时从上次的秒数接上，只接一次
@@ -216,7 +367,13 @@ class VideoTimerActivity : Activity() {
                 }
                 pendingSeek = 0
             }
-            videoView.start()
+            if (userPaused) {
+                videoView.pause()
+                playPauseBtn.text = "继续"
+            } else {
+                videoView.start()
+                playPauseBtn.text = "暂停"
+            }
         }
         videoView.setOnCompletionListener { playNext() }
         videoView.setOnErrorListener { _, _, _ ->
@@ -232,6 +389,14 @@ class VideoTimerActivity : Activity() {
         val exclude = if (intent.getBooleanExtra(EXTRA_RESUME, false)) null else lastUrl(this, timerId)
         startLocalSequence(exclude)
         handler.postDelayed(tick, 250L)
+    }
+
+    /** 倍速用 MediaPlayer 的 playbackParams，minSdk 26 原生支持，不引三方播放器。 */
+    private fun applySpeed() {
+        try {
+            mediaPlayer?.let { mp -> mp.playbackParams = mp.playbackParams.setSpeed(speed) }
+        } catch (_: Exception) {
+        }
     }
 
     /** 字幕轨：每 4 秒一条，按当前播放位置循环取；视频自带字幕时这行作为补充兜底。 */
@@ -399,7 +564,9 @@ class VideoTimerActivity : Activity() {
                 // v1.0.0.87：视频改为内置，续播记录按 asset 名走
                 put("url", clip.asset)
                 put("pos", pos)
+                // v1.0.0.88：视频固定 24 小时，续播按视频会话结束时刻算，不再是计时器结束时刻
                 put("endAt", endAt)
+                put("videoEndAt", endAt)
             }
             getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .putString(keyFor(timerId), state.toString()).apply()
@@ -421,6 +588,7 @@ class VideoTimerActivity : Activity() {
             videoView.stopPlayback()
         } catch (_: Exception) {
         }
+        mediaPlayer = null
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         super.onDestroy()
     }
