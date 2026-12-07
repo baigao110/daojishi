@@ -61,30 +61,47 @@ object TimerVideoClips {
  */
 object VideoLibraryUpdater {
     private const val PREFS = "timer_video_library"
+    /** 完整素材至少 4MB；内置 40 秒片段约 1.3MB，进不来。 */
+    private const val COMPLETE_MIN_SIZE = 4L * 1024 * 1024
     private val busy = AtomicBoolean(false)
     private val main = Handler(Looper.getMainLooper())
     fun isBusy(): Boolean = busy.get()
 
     /**
-     * 启动时自愈：上次更新被杀进程时若已把旧素材退到 .bak，先原样换回来；
-     * 再清掉 .download / .new 临时文件。正式文件不会被误删。
+     * v1.0.0.97：启动时自愈。
+     * 旧版只要见到 .bak 就无条件回滚，导致「更新成功 → 退出重进 → 完整版又被换回 40 秒片段」。
+     * 现在按正式文件的大小判定：已是完整版 (>=4MB) 就绝不回退，只把过期的 .bak 清掉；
+     * 只有正式文件缺失 / 不完整时才把 .bak 换回来，且换回成功才删备份，失败留着下次再自愈。
+     * 这样既不会退回片段，也不会因为回滚失败把旧素材弄丢。
      */
     fun cleanup(ctx: Context) {
         val dir = File(ctx.filesDir, "timer_videos")
         if (!dir.exists()) return
         for (clip in TimerVideoClips.CLIPS) {
+            val target = File(dir, clip.asset)
             val bak = File(dir, clip.asset + ".bak")
             if (!bak.exists()) continue
-            try {
-                val target = File(dir, clip.asset)
-                if (target.exists()) target.delete()
-                bak.renameTo(target)
-            } catch (_: Exception) {}
+            val targetIsComplete = target.exists() && target.length() >= COMPLETE_MIN_SIZE
+            if (targetIsComplete) {
+                // 完整版已就位：.bak 是过期备份（老版本更新成功后忘了删），清掉，绝不回滚
+                try { bak.delete() } catch (_: Throwable) {}
+            } else {
+                // 正式文件缺失 / 不完整：把备份换回来；只有换回成功才删备份
+                val restored = try {
+                    if (target.exists()) target.delete()
+                    bak.renameTo(target)
+                } catch (_: Throwable) {
+                    false
+                }
+                if (restored) {
+                    try { bak.delete() } catch (_: Throwable) {}
+                }
+            }
         }
-        for (f in dir.listFiles() ?: return) {
+        for (f in dir.listFiles() ?: emptyArray()) {
             val n = f.name
             if (n.endsWith(".download") || n.endsWith(".new")) {
-                try { f.delete() } catch (_: Exception) {}
+                try { f.delete() } catch (_: Throwable) {}
             }
         }
     }
@@ -118,17 +135,22 @@ object VideoLibraryUpdater {
                 val urls = clips.map { it.url }.shuffled()
                 val sizes = LongArray(clips.size) { -1L }
                 for (i in clips.indices) {
-                    sizes[i] = try {
-                        val c = URL(urls[i]).openConnection() as HttpURLConnection
-                        c.connectTimeout = 12000
-                        c.readTimeout = 12000
-                        c.requestMethod = "HEAD"
-                        c.setRequestProperty("User-Agent", "Mozilla/5.0")
-                        val n = c.contentLength.toLong()
-                        c.disconnect()
-                        if (n > 0) n else -1L
-                    } catch (_: Exception) {
-                        -1L
+                    // v1.0.0.97：HEAD 是判定完整版的唯一可靠依据，拿不到就重试一次；
+                    // 两次都拿不到宁可放弃这一轮，也绝不用「看着够大」的片段冒充完整版。
+                    for (headTry in 0..1) {
+                        sizes[i] = try {
+                            val c = URL(urls[i]).openConnection() as HttpURLConnection
+                            c.connectTimeout = 12000
+                            c.readTimeout = 12000
+                            c.requestMethod = "HEAD"
+                            c.setRequestProperty("User-Agent", "Mozilla/5.0")
+                            val n = c.contentLength.toLong()
+                            c.disconnect()
+                            if (n > 0) n else -1L
+                        } catch (_: Throwable) {
+                            -1L
+                        }
+                        if (sizes[i] > 0) break
                     }
                 }
                 var total = 0L
@@ -177,10 +199,12 @@ object VideoLibraryUpdater {
                             conn.disconnect()
                             val size = tmp.length()
                             val want = sizes[i]
-                            // 完整版判定：>=4MB（内置 40 秒片段约 1.3MB 进不来）且长度与服务器一致
-                            // （HEAD 拿不到时只按 >=4MB 兜底；4KB 内偏差容忍 CDN 的响应差异）
-                            ok = size >= 4L * 1024 * 1024 &&
-                                    (want <= 0 || kotlin.math.abs(size - want) <= 4096L)
+                            // v1.0.0.97：完整版判定收紧——必须 HEAD 拿到长度，且实下字节与它一致
+                            // （4KB 内偏差容忍 CDN 响应差异），再加 >=4MB 双保险。
+                            // 内置 40 秒片段约 1.3MB，且 HEAD 长度对不上，两份条件都挡得住。
+                            // 再不允许「HEAD 拿不到就 >=4MB 放行」：那条兜底会把半截内容当完整版。
+                            ok = want > 0 && size >= COMPLETE_MIN_SIZE &&
+                                    kotlin.math.abs(size - want) <= 4096L
                         } catch (_: Throwable) {
                             ok = false
                         }
@@ -209,6 +233,11 @@ object VideoLibraryUpdater {
                     }
                     app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                         .putLong("updated_at", System.currentTimeMillis()).apply()
+                    // v1.0.0.97：成功后立刻删掉旧素材备份和事务标记。
+                    // 少了这一步，下次打开视频页 cleanup 会把刚换好的完整版又换回片段。
+                    for (clip in clips) {
+                        try { File(dir, clip.asset + ".bak").delete() } catch (_: Throwable) {}
+                    }
                     resultOk = true
                     resultMsg = "视频素材已更新为完整版，下次点开就是新素材"
                 }
@@ -225,10 +254,16 @@ object VideoLibraryUpdater {
                     val target = File(dir, clips[i].asset)
                     val bak = File(dir, clips[i].asset + ".bak")
                     if (swapped[i]) {
-                        try {
+                        val restored = try {
                             if (target.exists()) target.delete()
-                            if (bak.exists()) bak.renameTo(target)
-                        } catch (_: Throwable) {}
+                            bak.exists() && bak.renameTo(target)
+                        } catch (_: Throwable) {
+                            false
+                        }
+                        // 只有换回成功才删备份；换回失败就留着 .bak 让下次 cleanup 接着自愈
+                        if (restored) {
+                            try { bak.delete() } catch (_: Throwable) {}
+                        }
                     }
                     temps[i]?.let { if (it.exists()) it.delete() }
                     File(dir, clips[i].asset + ".new").let { if (it.exists()) it.delete() }
@@ -332,6 +367,9 @@ class VideoTimerActivity : Activity() {
     private var pendingSeek = 0
     private var reachedEnd = false
     private var lastSubtitleKey = ""
+    // v1.0.0.97：只在 tick（播放器存活时）缓存播放位置，退出路径只读它，
+    // 绝不在 onDestroy / onPause 里碰 videoView.currentPosition 去触发已释放播放器的 native 崩溃
+    private var lastKnownPosition = 0
 
     private val tick = object : Runnable {
         override fun run() {
@@ -345,6 +383,8 @@ class VideoTimerActivity : Activity() {
             }
             val played = (totalMillis - left).coerceIn(0L, totalMillis)
             progressTv.text = "${clock(played)} / ${clock(totalMillis)}"
+            // 播放器存活时顺手缓存位置，供退出时续播使用，避免退出路径再读播放器
+            lastKnownPosition = try { videoView.currentPosition } catch (_: Throwable) { lastKnownPosition }
             updateSubtitle()
             // 100ms 一刷：2 倍速时也能把每个字的点亮时机跟住语音
             handler.postDelayed(this, 100L)
@@ -391,29 +431,37 @@ class VideoTimerActivity : Activity() {
         playPauseBtn = findViewById(R.id.timerVideoPlayPause)
         speedBtn = findViewById(R.id.timerVideoSpeed)
         findViewById<Button>(R.id.timerVideoRewind).setOnClickListener {
-            val p = try { videoView.currentPosition - 15000 } catch (_: Exception) { 0 }
-            try { videoView.seekTo(p.coerceAtLeast(0)) } catch (_: Exception) {
-            }
+            if (destroyed.get() || isFinishing) return@setOnClickListener
+            try {
+                val p = videoView.currentPosition - 15000
+                videoView.seekTo(p.coerceAtLeast(0))
+            } catch (_: Throwable) {}
         }
         findViewById<Button>(R.id.timerVideoForward).setOnClickListener {
-            val p = try { videoView.currentPosition + 15000 } catch (_: Exception) { 0 }
-            val d = try { videoView.duration } catch (_: Exception) { 0 }
-            if (d > 0 && p >= d - 1000) playNext()
-            else try { videoView.seekTo(p) } catch (_: Exception) {
-            }
+            if (destroyed.get() || isFinishing) return@setOnClickListener
+            try {
+                val p = videoView.currentPosition + 15000
+                val d = videoView.duration
+                if (d > 0 && p >= d - 1000) playNext()
+                else videoView.seekTo(p)
+            } catch (_: Throwable) {}
         }
         playPauseBtn.setOnClickListener {
-            if (videoView.isPlaying) {
-                videoView.pause()
-                userPaused = true
-                playPauseBtn.text = "继续"
-            } else {
-                videoView.start()
-                userPaused = false
-                playPauseBtn.text = "暂停"
-            }
+            if (destroyed.get() || isFinishing) return@setOnClickListener
+            try {
+                if (videoView.isPlaying) {
+                    videoView.pause()
+                    userPaused = true
+                    playPauseBtn.text = "继续"
+                } else {
+                    videoView.start()
+                    userPaused = false
+                    playPauseBtn.text = "暂停"
+                }
+            } catch (_: Throwable) {}
         }
         speedBtn.setOnClickListener {
+            if (destroyed.get() || isFinishing) return@setOnClickListener
             speed = when (speed) {
                 1f -> 1.5f
                 1.5f -> 2f
@@ -475,9 +523,11 @@ class VideoTimerActivity : Activity() {
 
     /** 倍速用 MediaPlayer 的 playbackParams，minSdk 26 原生支持，不引三方播放器。 */
     private fun applySpeed() {
+        // v1.0.0.97：销毁时先把 mediaPlayer 置空、摘掉回调，挡住退出后的倍速调用落到已释放播放器
+        if (destroyed.get() || isFinishing) return
         try {
             mediaPlayer?.let { mp -> mp.playbackParams = mp.playbackParams.setSpeed(speed) }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
     }
 
@@ -694,11 +744,8 @@ class VideoTimerActivity : Activity() {
         if (reachedEnd || timerId.isBlank() || !everPlayed) return
         val clip = currentClip ?: return
         if (endAt <= System.currentTimeMillis()) return
-        val pos = try {
-            videoView.currentPosition
-        } catch (_: Exception) {
-            0
-        }
+        // v1.0.0.97：只读缓存位置，退出时不碰已释放 / 正在释放的播放器
+        val pos = lastKnownPosition
         if (pos <= 0) return
         try {
             val state = JSONObject().apply {
@@ -725,8 +772,8 @@ class VideoTimerActivity : Activity() {
             super.onDestroy()
             return
         }
-        // 先撤掉所有异步入口，再停播放器：顺序反了 prepared / error 回调会落到
-        // 已 stopPlayback 的 MediaPlayer 上，系统解码器直接 native 崩掉整个 App
+        // v1.0.0.97：销毁顺序——先置位挡回调、撤销定时器、断开底层 MediaPlayer 引用，
+        // 再保存续播（只读 tick 缓存的位置）、停播放器。任何一步都不让已释放播放器接到调用。
         handler.removeCallbacks(tick)
         cancelled.set(true)
         try {
@@ -734,12 +781,19 @@ class VideoTimerActivity : Activity() {
             videoView.setOnErrorListener(null)
             videoView.setOnCompletionListener(null)
         } catch (_: Throwable) {}
+        // 先把引用摘掉：applySpeed / prepared 回调即便排队也拿不到播放器了
+        val mp = mediaPlayer
+        mediaPlayer = null
+        try {
+            mp?.setOnPreparedListener(null)
+            mp?.setOnCompletionListener(null)
+            mp?.setOnErrorListener(null)
+        } catch (_: Throwable) {}
         saveProgress()
         prepThread?.interrupt()
         try {
             videoView.stopPlayback()
         } catch (_: Throwable) {}
-        mediaPlayer = null
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         super.onDestroy()
     }
