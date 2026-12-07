@@ -175,6 +175,7 @@ object UpdateManager {
     private const val EXTRA_UPD_NOTE = "upd_note"
     private const val EXTRA_UPD_HTML = "upd_html"
     private const val EXTRA_UPD_DATE = "upd_date"
+    private const val EXTRA_UPD_SIZE = "upd_apk_size"
 
     /** 已下载、等待用户授予安装权限的 APK。 */
     private var pendingApk: File? = null
@@ -186,7 +187,9 @@ object UpdateManager {
         val note: String,
         val htmlUrl: String,
         /** 发布日期 yyyy-MM-dd（已转为本地时区）；取不到时为空串。 */
-        val date: String = ""
+        val date: String = "",
+        /** APK 总大小（字节），用于更新提示页 / 下载进度显示；0 表示未知。 */
+        val apkSize: Long = 0L
     )
 
     /**
@@ -290,14 +293,15 @@ object UpdateManager {
 
             var apkUrl = ""
             var sizeText = ""
+            var apkSize = 0L
             val assets = o.optJSONArray("assets")
             if (assets != null) {
                 for (i in 0 until assets.length()) {
                     val a = assets.getJSONObject(i)
                     if (a.optString("name", "").endsWith(".apk", ignoreCase = true)) {
                         apkUrl = a.optString("browser_download_url", "")
-                        val size = a.optLong("size", 0L)
-                        if (size > 0) sizeText = "（${size / 1024} KB）"
+                        apkSize = a.optLong("size", 0L)
+                        if (apkSize > 0) sizeText = "（${apkSize / 1024} KB）"
                         break
                     }
                 }
@@ -311,7 +315,7 @@ object UpdateManager {
             val date = formatReleaseDate(o.optString("published_at", "")).ifEmpty {
                 changelogDateOf(name)
             }
-            return UpdateInfo(num, name, apkUrl, note, o.optString("html_url", ""), date)
+            return UpdateInfo(num, name, apkUrl, note, o.optString("html_url", ""), date, apkSize)
         } finally {
             conn.disconnect()
         }
@@ -338,7 +342,8 @@ object UpdateManager {
                 json.optString("apkUrl", ""),
                 json.optString("note", ""),
                 json.optString("htmlUrl", ""),
-                date
+                date,
+                json.optLong("apkSize", 0L)
             )
         } finally {
             conn.disconnect()
@@ -587,6 +592,7 @@ object UpdateManager {
             .putExtra(EXTRA_UPD_NOTE, info.note)
             .putExtra(EXTRA_UPD_HTML, info.htmlUrl)
             .putExtra(EXTRA_UPD_DATE, info.date)
+            .putExtra(EXTRA_UPD_SIZE, info.apkSize)
 
     /** 从 Intent 还原版本信息（UpdateActivity 用）；缺字段返回 null。 */
     fun infoFromIntent(intent: Intent): UpdateInfo? {
@@ -597,15 +603,21 @@ object UpdateManager {
             apkUrl = intent.getStringExtra(EXTRA_UPD_APK) ?: "",
             note = intent.getStringExtra(EXTRA_UPD_NOTE) ?: "",
             htmlUrl = intent.getStringExtra(EXTRA_UPD_HTML) ?: "",
-            date = intent.getStringExtra(EXTRA_UPD_DATE) ?: ""
+            date = intent.getStringExtra(EXTRA_UPD_DATE) ?: "",
+            apkSize = intent.getLongExtra(EXTRA_UPD_SIZE, 0L)
         )
     }
 
-    /** 更新提示的内容：发布日期 / 当前版本 / 更新日志（对话框与更新页共用）。 */
+    /** 字节数转人类可读的 MB 文案；0 或负数表示未知。 */
+    private fun sizeMb(bytes: Long): String =
+        if (bytes > 0) "%.2f MB".format(bytes / 1024.0 / 1024.0) else "未知"
+
+    /** 更新提示的内容：发布日期 / 当前版本 / 安装包大小 / 更新日志（对话框与更新页共用）。 */
     fun fillUpdateContent(ctx: Context, host: LinearLayout, info: UpdateInfo) {
         refreshCurrentVersion(ctx)
         host.addView(kvRow(ctx, "发布日期", info.date.ifEmpty { "未知" }))
         host.addView(kvRow(ctx, "当前版本", "v${currentVersionName(ctx)}"))
+        host.addView(kvRow(ctx, "安装包大小", sizeMb(info.apkSize)))
         host.addView(sectionTitle(ctx, "更新日志"))
         host.addView(bodyText(ctx, if (info.note.isBlank()) "暂时没有更新说明哦" else info.note))
     }
@@ -657,7 +669,15 @@ object UpdateManager {
                 conn.setRequestProperty("User-Agent", "$OWNER-$REPO")
                 conn.connect()
                 if (conn.responseCode >= 400) throw java.io.IOException("服务器返回 ${conn.responseCode}")
-                val total = conn.contentLength
+                var total = conn.contentLength.toLong()
+                // 服务器偶尔不给 Content-Length，退回更新信息里带的总大小
+                if (total <= 0) total = info.apkSize
+                handler.post {
+                    val txt = if (total > 0)
+                        "安装包总大小 ${sizeMb(total)}，正在下载…"
+                    else "正在下载…"
+                    if (onProgress != null) onProgress(txt) else progressTv?.text = txt
+                }
                 conn.inputStream.use { input ->
                     FileOutputStream(file).use { out ->
                         val buf = ByteArray(16 * 1024)
@@ -678,10 +698,11 @@ object UpdateManager {
                             if (now - lastPost > 200) {
                                 lastPost = now
                                 val mb = "%.1f".format(sum / 1024.0 / 1024.0)
+                                val totalMb = "%.1f".format(total / 1024.0 / 1024.0)
                                 val percent = if (total > 0) sum * 100 / total else -1
                                 handler.post {
                                     val txt =
-                                        if (percent >= 0) "已经下载 $percent%（${mb} MB）"
+                                        if (percent >= 0) "已经下载 $mb / $totalMb MB（$percent%）"
                                         else "已经下载 ${mb} MB 啦"
                                     if (onProgress != null) onProgress(txt)
                                     else progressTv?.text = txt
@@ -769,6 +790,7 @@ object UpdateManager {
      * 只有一条的那天直接铺开显示、不显示箭头。
      */
         private val CHANGELOG = listOf(
+        ChangelogItem("v1.0.0.92", "2026-12-07-v230", "退出不闪退，素材必完整，下载看得见大小 ⬇️ —— ① 修掉退出视频页闪退：退出时先摘掉 VideoView 的 prepared / 错误 / 播放完成回调、停掉刷新和取段线程，再停播放器，所有回调统一兜异常，不再让系统解码器崩在已释放的播放器上。② 修掉更新素材闪退：去掉 v1.0.0.91 新加的 MediaMetadataRetriever（部分机型 native 解码会崩），改成纯字节长度判定——每段至少 4MB 且与服务器长度一致才认完整版，内置 40 秒片段进不来；每段失败自动重试一次。③ 更新仍走原子换名 + 失败自愈，遇到弱网整轮回滚、字幕映射一起还原，绝不留半截视频。④ 播放页中文字幕从 200dp 再上移到 260dp。⑤ 更新提示页和下载进度框都显示 APK 总大小，下载中显示「已下载 / 总大小（百分比）」。⑥ 覆盖安装即可 💙"),
         ChangelogItem("v1.0.0.91", "2026-12-07-v229", "更新不再闪退，换上的都是完整版，字幕再上移 ⬆️ —— ① 联网更新全面加固：只持有应用上下文、后台任务兜住所有异常、进度回调切主线程并节流，更新中途切页面 / 退出都不会再把 App 带崩。② 完整版双校验：每段下载后既要比对服务器文件长度，还要用系统解码器读出真实时长，必须满 2 分钟以上才认，40 秒片段和半截文件都进不来。③ 落盘改成同目录原子换名：旧素材先退到备份，新素材就位后才删备份；中途被杀 / 断电也不会留下半截正式文件，下次打开自动把备份换回来，失败整轮回滚、字幕映射一起还原。④ 播放页中文字幕从底部 140dp 再上移到 200dp，离控制条更远、不压画面下沿，逐字高亮与口型对齐照旧。⑤ 覆盖安装即可 💙"),
         ChangelogItem("v1.0.0.90", "2026-12-07-v228", "素材更新更稳，字幕上移不挡画面 ⬆️ —— ① 联网更新改成「全部完整才替换」：4 段素材都下载完、长度都对得上才一次性换新，中途失败或退出就整轮回滚，绝不会留下半截视频或不是完整版的拼凑素材，旧的完整素材照常能播。② 播放页的中文字幕往上挪了，挪到快退 / 暂停 / 快进 / 倍速控制条的上方，不再挡着画面最下边，逐字高亮照旧。③ 列表里计时器卡片上的按钮改紧凑排布，视频 / 联网两颗按钮加进来后卡片也不再比普通倒计时卡片大，尺寸一致。④ 覆盖安装即可 💙"),
         ChangelogItem("v1.0.0.89", "2026-12-07-v227", "字幕逐字对口型，视频播到计时器结束 🎤 —— ① 中文字幕不再用预设台词：对内置相声 / 小品的真实语音逐句识别，按语音起止时间排字幕，句内逐字高亮，说过的字变青色，字幕和口型对得上。② 视频播放时长改回按计时器剩余时间：剩多久播多久，到点自动停；素材按连续 24 小时循环池组织，一段不够随机接下一段，超过一天的计时器继续循环到点。③ 快退 / 暂停 / 快进 / 倍速、退出续播、联网更新素材和进度显示都照旧。④ 覆盖安装即可 💙"),
