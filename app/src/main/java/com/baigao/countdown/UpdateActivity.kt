@@ -3,6 +3,8 @@ package com.baigao.countdown
 import android.app.Activity
 import android.graphics.Typeface
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -28,6 +30,10 @@ class UpdateActivity : Activity() {
 
     private val canceled = AtomicBoolean(false)
     private lateinit var card: UpdateManager.StyledCard
+    /** 当前更新信息：HEAD 探测到大小后会换成带 apkSize 的那份，按钮点下去带着真实大小。 */
+    private lateinit var currentInfo: UpdateManager.UpdateInfo
+    private var downloadStarted = false
+    private val handler = Handler(Looper.getMainLooper())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -37,6 +43,7 @@ class UpdateActivity : Activity() {
             return
         }
 
+        currentInfo = info
         val dm = resources.displayMetrics
         val root = FrameLayout(this)
         root.setBackgroundColor(DIM)
@@ -50,7 +57,7 @@ class UpdateActivity : Activity() {
             // v1.0.0.93：按钮上直接写明 APK 总大小，不用点进去才看到
             positiveText = if (info.apkSize > 0) "马上更新（$sizeText）" else "马上更新",
             negativeText = "等会儿再说",
-            onPositive = { startDownload(info) },
+            onPositive = { startDownload(currentInfo) },
             onNegative = { finish() }
         ) { host -> UpdateManager.fillUpdateContent(this, host, info) }
 
@@ -83,10 +90,27 @@ class UpdateActivity : Activity() {
             ).apply { gravity = Gravity.CENTER }
         )
         setContentView(root)
+
+        // v1.0.0.95：老版本 update.json 没带 apkSize 时，页面打开就后台问一次服务器，
+        // 把「大小未知」换成按 1000 进位显示的总大小（1000KB → 1MB，1000MB → 1GB）。
+        if (info.apkSize <= 0 && info.apkUrl.isNotBlank()) {
+            Thread {
+                val size = try { UpdateManager.probeApkSize(info.apkUrl) } catch (_: Throwable) { 0L }
+                handler.post {
+                    if (isFinishing || isDestroyed || downloadStarted || size <= 0) return@post
+                    UpdateManager.refreshSizeRow(card.host, size)
+                    card.positive.text = "马上更新（${UpdateManager.sizeLabel(size)}）"
+                    currentInfo = UpdateManager.UpdateInfo(
+                        info.num, info.name, info.apkUrl, info.note, info.htmlUrl, info.date, size
+                    )
+                }
+            }.apply { isDaemon = true; start() }
+        }
     }
 
     /** 原地切成下载进度态：不另弹对话框，省得再被当成广告弹窗。 */
     private fun startDownload(info: UpdateManager.UpdateInfo) {
+        downloadStarted = true
         // v1.0.0.93：总大小单独一行常驻，进度怎么刷都不会把它顶掉。
         fun infoText(text: String) = TextView(this).apply {
             this.text = text
