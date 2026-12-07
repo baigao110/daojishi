@@ -136,18 +136,6 @@ class AddEditActivity : Activity() {
             timePicker.minute = cal.get(Calendar.MINUTE)
         }
 
-        // v197：目标日期后面自动标出星期几（内置项显示的是系统此刻算出来的当前周期那一天）。
-        // 用户在日期滚轮上换一天，星期几当场跟着变；显示模式 / 保存逻辑一个字没动。
-        fun refreshDateWeekday() {
-            dateLabel.text = "目标日期 · " + TargetTimeText.weekdayOfDate(
-                datePicker.year, datePicker.month, datePicker.dayOfMonth
-            )
-        }
-        refreshDateWeekday()
-        datePicker.init(datePicker.year, datePicker.month, datePicker.dayOfMonth) { _, y, m, d ->
-            dateLabel.text = "目标日期 · " + TargetTimeText.weekdayOfDate(y, m, d)
-        }
-
         //「标准模式」那三行平时先按当前类型摆好；这条倒计时只剩一种显示时（例如「每分钟」：
         // 它的标准模式就是秒模式，再留一档「秒模式」只是同句话换个名字），applyModeBlock()
         // 会把标题、下拉框和那句说明一起收掉 —— 没有第二档可挑就不占地方。
@@ -161,37 +149,6 @@ class AddEditActivity : Activity() {
         // 跟着这一档一起收掉，现在只剩 soundToggleBlock 这一层壳。
         // 它跟 soundBlock 一起管着提示音那扇门：光设里头的 soundBlock 会被这层 gone 吞掉。
         val soundToggleBlock = findViewById<View>(R.id.soundToggleBlock)
-
-        // v199：只有「11月22日零点倒计时」才摆「每 X 提醒一次」这一块。
-        // 开关 / 间隔存在独立偏好里（见 PickupReminder），不进 Countdown 数据模型。
-        val pickupRemindBlock = findViewById<View>(R.id.pickupRemindBlock)
-        val pickupRemindSwitch = findViewById<Switch>(R.id.pickupRemindSwitch)
-        val pickupIntervalSpinner = findViewById<Spinner>(R.id.pickupIntervalSpinner)
-        val pickupStateTv = findViewById<TextView>(R.id.pickupStateTv)
-        pickupIntervalSpinner.adapter = ArrayAdapter(
-            this, android.R.layout.simple_spinner_item,
-            PickupReminder.INTERVALS.map { it.second }
-        ).also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
-        val savedPickupMinutes = PickupReminder.intervalMinutes(this)
-        pickupIntervalSpinner.setSelection(
-            PickupReminder.INTERVALS.indexOfFirst { it.first == savedPickupMinutes }.coerceAtLeast(0)
-        )
-        pickupRemindSwitch.isChecked = PickupReminder.isEnabled(this)
-        // v201：开关 / 间隔一改，状态预览立刻跟着变，不用等保存
-        fun refreshPickupStatePreview() {
-            val minutes = PickupReminder.INTERVALS.getOrElse(pickupIntervalSpinner.selectedItemPosition) {
-                PickupReminder.INTERVALS[0]
-            }.first
-            pickupStateTv.text = PickupReminder.detailText(this, pickupRemindSwitch.isChecked, minutes)
-        }
-        refreshPickupStatePreview()
-        pickupRemindSwitch.setOnCheckedChangeListener { _, _ -> refreshPickupStatePreview() }
-        pickupIntervalSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                refreshPickupStatePreview()
-            }
-            override fun onNothingSelected(parent: AdapterView<*>?) {}
-        }
 
         // ---------- 六连框（年 / 月 / 日 / 时 / 分 / 秒）：v159 起整块恒收着 ----------
         // 六颗下拉框（年 / 月 / 日 / 时 / 分 / 秒）：与页面上其它下拉框同一套 GlassSpinner 样式，
@@ -279,14 +236,16 @@ class AddEditActivity : Activity() {
             }
         }
 
-        /** 这条倒计时只剩一种显示模式时，把「标准模式」标题 / 下拉框一起收掉。 */
+        /** 这条倒计时只剩一种显示模式时，把「标准模式」标题 / 下拉框 / 那句说明一起收掉。 */
         fun applyModeBlock() {
             // v164：内置这一档下拉框恒展开（它摆的是整份模式，永远有得挑）；
-            // 普通倒计时照旧 —— 只剩一种显示时（例如「每分钟」）把标题 / 下拉框一起收掉
+            // 普通倒计时照旧 —— 只剩一种显示时（例如「每分钟」）把标题 / 下拉框 / 说明一起收掉
             val single = pickedBuiltIn != BuiltIn.NONE &&
                 !CountdownFormatter.hasModeSwitch(pickedBuiltIn)
             standardSpinner.visibility = if (single) View.GONE else View.VISIBLE
             findViewById<View>(R.id.standardModeLabel).visibility =
+                if (single) View.GONE else View.VISIBLE
+            findViewById<View>(R.id.standardModeHint).visibility =
                 if (single) View.GONE else View.VISIBLE
         }
 
@@ -336,9 +295,6 @@ class AddEditActivity : Activity() {
             // 挑「内置倒计时」就按它那一档显示，换回「普通倒计时」就按普通那份 loop 显示。
             loopTouched = false
             loopSpinner.setSelection(wantLoop())
-            // v199：换到别的类型就把这一块收起来，别让「每 X 提醒一次」挂在别的倒计时上
-            pickupRemindBlock.visibility =
-                if (pickedBuiltIn == BuiltIn.NOV22) View.VISIBLE else View.GONE
         }
 
         /**
@@ -472,14 +428,12 @@ class AddEditActivity : Activity() {
             override fun onNothingSelected(parent: AdapterView<*>) {}
         }
         if (builtInEdit) {
-            val tip = if (pickedBuiltIn == BuiltIn.NOV22) {
-                "内置小倒计时也能改：名字、颜色、模式、动画、备注都能改；往下还有「每 X 提醒一次」，" +
-                    "挑好间隔就会按时提醒，关掉就不再提醒；时刻是系统自己算的，它一直是内置小倒计时"
-            } else {
+            Toast.makeText(
+                this,
                 "内置小倒计时也能改：名字、颜色、模式、动画、备注都能改；时刻是系统自己往下跳的，" +
-                    "它一直是内置小倒计时"
-            }
-            Toast.makeText(this, tip, Toast.LENGTH_LONG).show()
+                    "它一直是内置小倒计时",
+                Toast.LENGTH_LONG
+            ).show()
         }
         // 六连框先按当前时刻填好（要先于下面「类型」下拉框那句 setSelection：那句会当场回调一次，
         // 那时六连框得已经有值；v159 这一整套现在恒收着，留着只是给老数据编辑页一个说得通的路）
@@ -606,18 +560,6 @@ class AddEditActivity : Activity() {
                 )
             }
             CountdownStore.save(this, list)
-            // v199：保存周期提醒的开关 / 间隔并按新配置重排闹钟。
-            // 这一块不可见时沿用旧配置，但仍强制 sync 一次 —— 万一用户把零点档
-            // 改成了普通倒计时，shouldRun() 会立刻把闹钟收掉。
-            val pickupMinutes = if (pickupRemindBlock.visibility == View.VISIBLE) {
-                PickupReminder.INTERVALS.getOrElse(pickupIntervalSpinner.selectedItemPosition) {
-                    PickupReminder.INTERVALS[0]
-                }.first
-            } else PickupReminder.intervalMinutes(this)
-            val pickupOn = if (pickupRemindBlock.visibility == View.VISIBLE) {
-                pickupRemindSwitch.isChecked
-            } else PickupReminder.isEnabled(this)
-            PickupReminder.setConfig(this, pickupOn, pickupMinutes, pickupRemindBlock.visibility == View.VISIBLE)
             // 若是从悬浮窗进入的编辑，保存后刷新后台服务里的悬浮窗
             if (fromFloating) {
                 val ri = Intent(this, CountdownService::class.java)
