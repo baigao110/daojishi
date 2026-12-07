@@ -614,7 +614,10 @@ class AboutActivity : Activity() {
                 }
             } else {
                 statusTv.text = "发现新版本啦 v${info.name}"
-                updateBtn.text = "下载并安装 v${info.name}"
+                // v1.0.0.93：按钮上直接写明 APK 总大小
+                val sz = UpdateManager.sizeLabel(info.apkSize)
+                updateBtn.text = if (info.apkSize > 0)
+                    "下载并安装 v${info.name}（$sz）" else "下载并安装 v${info.name}"
                 updateBtn.setOnClickListener { UpdateManager.downloadAndInstall(this, info) }
             }
         }
