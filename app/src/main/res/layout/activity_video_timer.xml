@@ -33,9 +33,9 @@
             android:textColor="#00FFFF"
             android:textSize="15sp"
             android:textStyle="bold"
-            android:maxWidth="240dp"
-            android:maxLines="1"
-            android:ellipsize="end" />
+            android:maxWidth="300dp"
+            android:maxLines="2"
+            android:ellipsize="none" />
 
         <TextView
             android:id="@+id/timerVideoTitle"
