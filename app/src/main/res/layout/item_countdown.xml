@@ -195,6 +195,22 @@
                 android:layout_marginStart="6dp"
                 android:visibility="gone" />
 
+            <!-- v1.0.0.88：联网更新视频素材，紧挨「视频」按钮，同款玻璃 chip（仅计时器可见） -->
+            <Button
+                android:id="@+id/itemNet"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="联网"
+                android:textSize="12sp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:background="@drawable/glass_chip"
+                android:padding="6dp"
+                android:layout_marginStart="6dp"
+                android:visibility="gone" />
+
             <!-- v156：倒计时文字的主题色 —— 点开下拉框直接挑，不用再进编辑页 -->
             <Button
                 android:id="@+id/itemColor"
@@ -239,6 +255,22 @@
                 android:visibility="gone" />
 
         </LinearLayout>
+
+        <!-- v1.0.0.88：联网更新进度，点这行在「已下载/总量」与百分比之间切换 -->
+        <TextView
+            android:id="@+id/itemVideoUpdate"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:clickable="true"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:paddingTop="2dp"
+            android:paddingBottom="2dp"
+            android:text="更新素材 0MB / 0MB · 点此切百分比"
+            android:textColor="#4DFBFF"
+            android:textSize="11sp"
+            android:visibility="gone" />
     </LinearLayout>
 
     <!-- v122：勾选框必须排在 itemFront 之后 —— 它 34dp 见方钉在卡片右上角，
