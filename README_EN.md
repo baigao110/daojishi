@@ -23,16 +23,16 @@ so you only need to glance at it to check how much time is left.
 
 ---
 
-## Current Version & Recent Updates (v1.0.0.91)
+## Current Version & Recent Updates (v1.0.0.92)
 
-> Latest version: **v1.0.0.91** (versionCode 229). Download the latest APK from
+> Latest version: **v1.0.0.92** (versionCode 230). Download the latest APK from
 > [Releases](https://github.com/baigao110/daojishi/releases/latest) and install directly.
 
-What changed in v1.0.0.91:
+What changed in v1.0.0.92:
 
-- **No more crashes during refresh; only complete clips get installed**: the online updater now holds only the application context, catches every error in its background task, and posts throttled progress on the main thread — switching pages or leaving the app mid-update can no longer crash it. Each download must match the server's byte length AND decode to at least two minutes, so 40-second samplers and partial files are rejected.
-- **Atomic install with self-healing**: old clips are renamed to a backup first and deleted only after the new ones are in place; a killed process or power loss can never leave a half-written video. On the next launch the backup is restored automatically, and a failed round rolls back both the clips and their subtitle mapping.
-- **Subtitle raised again**: the Chinese subtitle moved from 140dp to 200dp above the bottom, further away from the rewind / pause / forward / speed bar and clear of the lower edge of the picture. Word-by-word highlighting stays in sync with the lips.
+- **Leaving the video no longer crashes**: on exit the app first detaches every VideoView callback (prepared / error / completion), stops the refresh and clip-prep threads, and only then stops playback; every async callback is guarded so the system decoder can never crash on a released player.
+- **Clip refresh no longer crashes and always installs full clips**: the MediaMetadataRetriever added in the previous build (which could crash the native decoder on some phones) is gone. Completeness is now decided by byte length alone — each clip must be at least 4MB and match the server's size, so the bundled 40-second samplers are rejected. Each failed segment retries once; atomic rename plus self-healing rollback still keep partial files and subtitle mismatches out.
+- **Subtitle raised again, download size shown**: the Chinese subtitle moved from 200dp to 260dp above the bottom. The update prompt and download progress now show the total APK size, with live "downloaded / total (percent)" text while downloading.
 
 What changed in v1.0.0.87:
 
@@ -160,7 +160,7 @@ Full update history: [Releases](https://github.com/baigao110/daojishi/releases).
 ### Countdown management
 
 - **Free add / edit / delete**: title, target date-time and note are all editable
-- **Timer (v1.0.0.79, refined in v1.0.0.91)**: bottom-right "＋" → timer, pick the amount and the year / month / day / hour / minute / second from two matching glass dropdowns, with the future end time previewed live. The number range depends on the unit: year 1–9999 / month 1–12 / day 1–31 / hour·minute·second 1–60, and the amount dropdown also lets you type a number and tap "Use". Timer cards have "Video" and "联网" buttons next to Animation and Color, laid out compactly so the card stays the same size as a regular countdown card: Video plays bundled crosstalk / sketches instantly offline, with word-by-word Chinese subtitles synced to the real speech and moved above the control bar, playing until the timer ends from a 24-hour looping clip pool, chaining clips as needed, resumable after exit, with rewind / pause / forward / speed controls; 联网 refreshes the clips from the web only when all four pass length and duration checks, installs them atomically and rolls back on interruption, with live download progress that can be tapped to show a percentage. Dropdowns hug their buttons, and the fan-menu buttons have wider spacing. OK creates a second-precise countdown; Cancel leaves the list untouched
+- **Timer (v1.0.0.79, refined in v1.0.0.92)**: bottom-right "＋" → timer, pick the amount and the year / month / day / hour / minute / second from two matching glass dropdowns, with the future end time previewed live. The number range depends on the unit: year 1–9999 / month 1–12 / day 1–31 / hour·minute·second 1–60, and the amount dropdown also lets you type a number and tap "Use". Timer cards have "Video" and "联网" buttons next to Animation and Color, laid out compactly so the card stays the same size as a regular countdown card: Video plays bundled crosstalk / sketches instantly offline, with word-by-word Chinese subtitles synced to the real speech and moved above the control bar, playing until the timer ends from a 24-hour looping clip pool, chaining clips as needed, resumable after exit, with rewind / pause / forward / speed controls; 联网 refreshes the clips from the web only when all four pass byte-length checks, installs them atomically and rolls back on interruption, with live download progress that can be tapped to show a percentage. Dropdowns hug their buttons, and the fan-menu buttons have wider spacing. OK creates a second-precise countdown; Cancel leaves the list untouched
 - **12 display modes** (cycle through them with the 「模式」 Mode button on a card; the mode always
   outputs the unit you picked — the format never changes automatically with the remaining time):
 
