@@ -54,6 +54,11 @@
             android:name=".AboutActivity"
             android:exported="false" />
 
+        <!-- v1.0.0.83：计时器卡片上的「视频」按钮打开这一页，随机播放相声 / 小品到计时器归零 -->
+        <activity
+            android:name=".VideoTimerActivity"
+            android:exported="false" />
+
         <!-- 吃药提醒设置页：从主界面「+」号菜单的「吃药提醒」进入 -->
         <activity
             android:name=".MedicineReminderActivity"
