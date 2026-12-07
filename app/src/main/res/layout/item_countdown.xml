@@ -23,6 +23,19 @@
         android:paddingStart="14dp"
         android:paddingEnd="10dp">
 
+        <!-- v1.0.0.83：只有「计时器」生成的倒计时才亮这一颗，左滑露出后点开随机相声 / 小品 -->
+        <Button
+            android:id="@+id/itemVideo"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="视频"
+            android:textSize="12sp"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:background="@drawable/glass_chip"
+            android:padding="6dp"
+            android:visibility="gone" />
+
         <Button
             android:id="@+id/itemEdit"
             android:layout_width="wrap_content"
@@ -32,7 +45,8 @@
             android:minWidth="0dp"
             android:minHeight="0dp"
             android:background="@drawable/glass_chip"
-            android:padding="6dp" />
+            android:padding="6dp"
+            android:layout_marginStart="6dp" />
 
         <Button
             android:id="@+id/itemDelete"
