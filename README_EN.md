@@ -23,16 +23,21 @@ so you only need to glance at it to check how much time is left.
 
 ---
 
-## Current Version & Recent Updates (v1.0.0.100)
+## Current Version & Recent Updates (v1.0.0.102)
 
-> Latest version: **v1.0.0.100** (versionCode 237). Download the latest APK from
+> Latest version: **v1.0.0.102** (versionCode 238). Download the latest APK from
 > [Releases](https://github.com/baigao110/daojishi/releases/latest) and install directly.
+
+What changed in v1.0.0.102:
+
+- **On-disk update transaction**: the subtitle-mapping snapshot is written to a transaction file before swapping. If the update is interrupted or the process is killed mid-swap, the next launch rolls back media and subtitles together — no more "half full version, half short clip" state.
+- **Progress is always visible**: connecting, downloading, validating and swapping each post a status line on the card, with tighter network timeouts. No more silent "tapped update, saw nothing".
+- **Opening the video page mid-update no longer hangs on "Preparing video"**: clips already on disk play normally, and a failed setVideoPath during the rename window is retried automatically.
+- **No more crash when leaving the video page**: the prep thread's queue wait is interruptible and all exceptions are caught; the resume dialog now has a close button in the top-right corner.
 
 What changed in v1.0.0.100:
 
-- **Fixes "updated media is still a short clip"**: during the rename swap the regular file briefly disappears; opening the video page at that moment used to copy the built-in 40-second clip over the full media and roll the full version back to the old clip. The whole self-repair and built-in copy are now skipped while an update runs, using atomic temp-file renames.
-- **Fixes "can't update media over the network"**: the completeness check no longer trusts byte length alone — it also verifies MP4 structure (ftyp + moov), so updates succeed even when carrier proxies rewrite response headers or use chunked transfer.
-- **Opening the video page mid-update now waits** instead of wrongly reporting "please reinstall"; leaving the page is more crash-resistant as update callbacks no longer touch destroyed views.
+- Self-repair and built-in copying are skipped during updates with atomic temp-file renames; MP4 structure validation (ftyp + moov) was added; update callbacks no longer touch destroyed views.
 
 What changed in v1.0.0.99:
 
