@@ -16,6 +16,7 @@ import android.widget.TextView
 import android.widget.Toast
 import android.widget.VideoView
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -75,6 +76,11 @@ object VideoLibraryUpdater {
      * 这样既不会退回片段，也不会因为回滚失败把旧素材弄丢。
      */
     fun cleanup(ctx: Context) {
+        // v1.0.0.100：这是 v99「更新后仍变片段」的真正根因——
+        // v99 把 busy 判断放在了 .bak 回滚之后，而更新换名时 target→.bak 会让正式文件短暂消失，
+        // 此刻打开视频页 onCreate 调 cleanup，就把刚换好的完整版当"未完成的备份"回滚成旧片段。
+        // 更新进行中整个自愈都必须跳过；成功/失败后 update 自己会删 .bak 和临时文件。
+        if (busy.get()) return
         val dir = File(ctx.filesDir, "timer_videos")
         if (!dir.exists()) return
         for (clip in TimerVideoClips.CLIPS) {
@@ -98,10 +104,6 @@ object VideoLibraryUpdater {
                 }
             }
         }
-        // v1.0.0.99：更新正在跑时绝不碰临时文件——播放页 onCreate 也会调 cleanup，
-        // 若此时把下载到一半的 .download 删了，更新必然失败，表现就是「无法联网更新素材」。
-        // 更新线程自己在 finally 里会清理临时文件，这里跳过即可。
-        if (busy.get()) return
         for (f in dir.listFiles() ?: emptyArray()) {
             val n = f.name
             if (n.endsWith(".download") || n.endsWith(".new")) {
@@ -112,6 +114,44 @@ object VideoLibraryUpdater {
 
     fun lastUpdated(ctx: Context): Long =
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong("updated_at", 0L)
+
+    /**
+     * v1.0.0.100：不依赖 Content-Length 的完整性兜底校验。
+     * 真机运营商 / 代理常改写响应头或分块传输，导致 GET 声明长度与实际字节对不上，
+     * 旧逻辑一见长度不符就整轮放弃——这就是「无法联网更新素材」的另一根因。
+     * 这里只读文件头尾的 MP4 box 魔数（ftyp 开头、尾部能找到 moov），纯字节检查，
+     * 不调用 MediaMetadataRetriever / 系统解码器（那种在部分机型会 native 崩溃）。
+     */
+    private fun looksLikeCompleteMp4(f: File): Boolean {
+        if (!f.exists() || f.length() < COMPLETE_MIN_SIZE) return false
+        return try {
+            FileInputStream(f).use { ins ->
+                val head = ByteArray(12)
+                if (ins.read(head) < 12) return false
+                // 标准 MP4 前 12 字节：4 字节 box 长度 + "ftyp"
+                if (!(head[4] == 'f'.code.toByte() && head[5] == 't'.code.toByte() &&
+                                head[6] == 'y'.code.toByte() && head[7] == 'p'.code.toByte())) return false
+                // moov box 可能在前部（faststart）或尾部，扫头 64KB + 尾 2MB
+                val tailLen = 2L * 1024 * 1024
+                val scanLen = minOf(f.length(), tailLen)
+                val buf = ByteArray(scanLen.toInt())
+                ins.channel.position(f.length() - scanLen)
+                var n = 0
+                while (n < buf.size) {
+                    val r = ins.read(buf, n, buf.size - n)
+                    if (r < 0) break
+                    n += r
+                }
+                for (i in 0..n - 4) {
+                    if (buf[i] == 'm'.code.toByte() && buf[i + 1] == 'o'.code.toByte() &&
+                            buf[i + 2] == 'o'.code.toByte() && buf[i + 3] == 'v'.code.toByte()) return true
+                }
+                false
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
 
     /** done / total 是累计字节数，index / count 是当前第几段 / 共几段。回调已切回主线程。 */
     fun update(
@@ -139,7 +179,8 @@ object VideoLibraryUpdater {
             val mapSnapshot = clips.associateWith { clip -> prefs.getString("subtitle_${clip.asset}", null) }
             try {
                 if (!dir.exists() && !dir.mkdirs()) throw IOException("无法创建视频目录")
-                cleanup(app)  // 先自愈上次被杀进程留下的 .bak / 临时文件
+                // v1.0.0.100：这里不再调 cleanup——busy 已置位，cleanup 会直接跳过；
+                // 启动自愈由播放页 onCreate 的 cleanup 负责，本轮的 .bak/.new 由 finally 清理。
                 // 每次更新把几条直链重新洗牌后落到固定文件名，素材组合会跟着变
                 val urls = clips.map { it.url }.shuffled()
                 val sizes = LongArray(clips.size) { -1L }
@@ -216,14 +257,13 @@ object VideoLibraryUpdater {
                             // （内置 40 秒片段约 1.3MB，四条完整素材 8~26MB，6MB 足以区分）。
                             // 只要拿到长度，就要求实下字节与它一致（4KB 容差），半截一律挡掉。
                             val want = if (getLen > 0) getLen else sizes[i]
-                            ok = if (want > 0) {
-                                size >= COMPLETE_MIN_SIZE &&
-                                        kotlin.math.abs(size - want) <= 4096L
-                            } else {
-                                // 连 GET 都没给长度（极少数分块传输）：用 6MB 硬门槛，
-                                // 宁可本轮放弃也不能把半截内容当完整相声/小品。
-                                size >= 6L * 1024 * 1024
-                            }
+                            // v1.0.0.100：长度校验与 MP4 结构校验两条路，任一通过即放行。
+                            // 长度对不上（真机代理改写响应头 / 分块）时，只要文件 >=4MB 且
+                            // 头是 ftyp、尾部有 moov（真完整 MP4 的特征），照样算完整——
+                            // 这样「无法联网更新」不再被响应头问题卡死，半截文件仍被结构校验挡掉。
+                            val lenOk = want > 0 && size >= COMPLETE_MIN_SIZE &&
+                                    kotlin.math.abs(size - want) <= 4096L
+                            ok = lenOk || looksLikeCompleteMp4(tmp)
                         } catch (_: Throwable) {
                             ok = false
                         }
@@ -625,20 +665,31 @@ class VideoTimerActivity : Activity() {
     private fun startLocalSequence(excludeUrl: String?) {
         val ctx = this
         prepThread = Thread {
-            // 先按顺序把 4 段都准备到本地，几 MB 文件复制是毫秒级
+            // 先按顺序把 4 段都准备到本地，几 MB 文件复制是毫秒级。
+            // v1.0.0.100：更新进行中 copyAssetIfNeeded 会跳过，这里等更新结束后重试，
+            // 免得把「正在更新」误报成「内置视频不可用，请重装」。
             val local = mutableListOf<Ready>()
-            for (clip in TimerVideoClips.CLIPS) {
-                if (cancelled.get()) return@Thread
-                val f = copyAssetIfNeeded(clip)
-                if (f != null && f.length() > 1024L) {
-                    // 完整素材更新过就用完整时间轴，否则用内置 40 秒那套
-                    local.add(Ready(clip, f, TimerVideoSubtitles.cuesFor(ctx, clip.asset)))
+            var prepWait = 0
+            while (local.isEmpty() && prepWait < 60 && !cancelled.get()) {
+                for (clip in TimerVideoClips.CLIPS) {
+                    if (cancelled.get()) return@Thread
+                    val f = copyAssetIfNeeded(clip)
+                    if (f != null && f.length() > 1024L) {
+                        // 完整素材更新过就用完整时间轴，否则用内置 40 秒那套
+                        local.add(Ready(clip, f, TimerVideoSubtitles.cuesFor(ctx, clip.asset)))
+                    }
+                }
+                if (local.isEmpty()) {
+                    prepWait++
+                    try { Thread.sleep(500L) } catch (_: InterruptedException) { return@Thread }
                 }
             }
             if (local.isEmpty()) {
                 handler.post {
-                    loadingTv.visibility = View.VISIBLE
-                    loadingTv.text = "内置视频不可用，请重装本应用"
+                    if (!destroyed.get() && !isFinishing && !isDestroyed) {
+                        loadingTv.visibility = View.VISIBLE
+                        loadingTv.text = "内置视频不可用，请重装本应用"
+                    }
                 }
                 return@Thread
             }
@@ -682,25 +733,38 @@ class VideoTimerActivity : Activity() {
     // 本地待播队列：只放内置文件，最多 2 段，切换不用等 I/O
     private val queue = java.util.concurrent.LinkedBlockingQueue<Ready>(4)
 
-    /** 从 assets 复制到 filesDir；目标文件已存在且完整就直接用，不再重复复制。 */
+    /**
+     * 从 assets 复制到 filesDir；目标文件已存在且完整就直接用，不再重复复制。
+     * v1.0.0.100：这是「更新后变片段」的另一半根因——v99 只给 cleanup 加了 busy 判断，
+     * 这里却没有。更新换名时 target 被暂时改名成 .bak，播放页 prepThread 若此刻进来，
+     * 看到 target 不存在就从 assets 复制 40 秒内置片段过去，把正在换上的完整版覆盖掉。
+     * 现在：① 更新进行中一律不复制（返回 null，本段不加入队列，下轮再来）；
+     * ② 目标已是完整版（>=4MB）直接用；③ 复制写到临时文件再原子改名，不留半截正式文件。
+     */
     private fun copyAssetIfNeeded(clip: TimerVideoClips.Clip): File? {
+        if (VideoLibraryUpdater.isBusy()) return null
         val dir = File(filesDir, "timer_videos")
         if (!dir.exists() && !dir.mkdirs()) return null
         val target = File(dir, clip.asset)
         if (target.exists() && target.length() > 1024L) return target
+        val tmp = File(dir, clip.asset + ".builtin")
         return try {
+            if (tmp.exists()) tmp.delete()
             assets.open("timer_videos/${clip.asset}").use { input ->
-                FileOutputStream(target).use { out ->
+                FileOutputStream(tmp).use { out ->
                     val buf = ByteArray(64 * 1024)
                     while (true) {
                         val n = input.read(buf)
                         if (n < 0) break
-                        if (cancelled.get()) return null
+                        if (cancelled.get() || VideoLibraryUpdater.isBusy()) return null
                         out.write(buf, 0, n)
                     }
                 }
             }
-            if (target.length() > 1024L) target else null
+            if (!tmp.renameTo(target)) {
+                // 更新线程刚好把完整版换上来了：以现存的正式文件为准
+                if (target.exists() && target.length() > 1024L) target else null
+            } else if (target.length() > 1024L) target else null
         } catch (e: IOException) {
             null
         }
