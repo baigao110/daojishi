@@ -23,16 +23,20 @@ so you only need to glance at it to check how much time is left.
 
 ---
 
-## Current Version & Recent Updates (v1.0.0.99)
+## Current Version & Recent Updates (v1.0.0.100)
 
-> Latest version: **v1.0.0.99** (versionCode 236). Download the latest APK from
+> Latest version: **v1.0.0.100** (versionCode 237). Download the latest APK from
 > [Releases](https://github.com/baigao110/daojishi/releases/latest) and install directly.
+
+What changed in v1.0.0.100:
+
+- **Fixes "updated media is still a short clip"**: during the rename swap the regular file briefly disappears; opening the video page at that moment used to copy the built-in 40-second clip over the full media and roll the full version back to the old clip. The whole self-repair and built-in copy are now skipped while an update runs, using atomic temp-file renames.
+- **Fixes "can't update media over the network"**: the completeness check no longer trusts byte length alone — it also verifies MP4 structure (ftyp + moov), so updates succeed even when carrier proxies rewrite response headers or use chunked transfer.
+- **Opening the video page mid-update now waits** instead of wrongly reporting "please reinstall"; leaving the page is more crash-resistant as update callbacks no longer touch destroyed views.
 
 What changed in v1.0.0.99:
 
-- **Fixes "can't update media over the network"**: the full-version check no longer relies on HEAD requests, which are often blocked by mobile carriers; it now validates against the Content-Length returned by the real download, so a complete download always succeeds.
-- **Fixes "updated media is only a short clip"**: a failed update no longer wipes existing full-version subtitle mappings; it restores the exact pre-update state, so full media never gets paired with the built-in 40-second subtitles.
-- **Opening the video page mid-update no longer deletes in-progress temp files**, and leaving the video page is more crash-resistant: subtitle reads catch all errors and the player is paused before being stopped.
+- Full-version check moved from HEAD to the download's Content-Length; failed updates restore subtitle mappings exactly; mid-update temp files are preserved; the player is paused before being stopped.
 
 What changed in v1.0.0.98:
 
