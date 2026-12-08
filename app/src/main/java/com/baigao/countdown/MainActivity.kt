@@ -1435,26 +1435,37 @@ class MainActivity : Activity() {
         var lastIndex = 0
         VideoLibraryUpdater.update(this,
             onProgress = { done, total, index, count ->
-                // 64KB 一回调太密，限到 ~80ms 一刷；换段时立刻刷，进度仍看得见实时变化
-                val now = System.currentTimeMillis()
-                if (index != lastIndex || now - lastPost >= 80L) {
-                    lastIndex = index
-                    lastPost = now
-                    tickHandler.post { updatingRow?.showUpdateProgress(done, total, index, count) }
+                // v1.0.0.100：页面退出后忽略回调，不再 post 到已销毁的 View（退出闪退的一条路径）
+                if (!isFinishing && !isDestroyed) {
+                    // 64KB 一回调太密，限到 ~80ms 一刷；换段时立刻刷，进度仍看得见实时变化
+                    val now = System.currentTimeMillis()
+                    if (index != lastIndex || now - lastPost >= 80L) {
+                        lastIndex = index
+                        lastPost = now
+                        tickHandler.post {
+                            if (!isFinishing && !isDestroyed) {
+                                updatingRow?.showUpdateProgress(done, total, index, count)
+                            }
+                        }
+                    }
                 }
             },
             onDone = { ok, message ->
                 tickHandler.post {
-                    val r = updatingRow
-                    if (r != null) {
-                        r.updateTv.visibility = View.VISIBLE
-                        r.updateTv.text = message
+                    if (!isFinishing && !isDestroyed) {
+                        val r = updatingRow
+                        if (r != null) {
+                            r.updateTv.visibility = View.VISIBLE
+                            r.updateTv.text = message
+                        }
+                        Toast.makeText(this@MainActivity, message, Toast.LENGTH_SHORT).show()
+                        tickHandler.postDelayed({
+                            if (!isFinishing && !isDestroyed) {
+                                r?.updateTv?.visibility = View.GONE
+                                if (updatingRow === r) updatingRow = null
+                            }
+                        }, 4000L)
                     }
-                    Toast.makeText(this@MainActivity, message, Toast.LENGTH_SHORT).show()
-                    tickHandler.postDelayed({
-                        r?.updateTv?.visibility = View.GONE
-                        if (updatingRow === r) updatingRow = null
-                    }, 4000L)
                 }
             }
         )
