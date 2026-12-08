@@ -1426,6 +1426,8 @@ class MainActivity : Activity() {
         }
         updatingRow = row
         row.updatePercent = false
+        // v1.0.0.102：先给一个明确的起始状态，连接 / 探测 / 校验阶段也一直有进度可见
+        row.updateStatusText = "正在连接素材服务器…"
         row.updateTv.setOnClickListener {
             row.updatePercent = !row.updatePercent
             row.renderUpdateProgress()
@@ -1462,9 +1464,22 @@ class MainActivity : Activity() {
                         tickHandler.postDelayed({
                             if (!isFinishing && !isDestroyed) {
                                 r?.updateTv?.visibility = View.GONE
+                                r?.updateStatusText = ""
                                 if (updatingRow === r) updatingRow = null
                             }
                         }, 4000L)
+                    }
+                }
+            },
+            // v1.0.0.102：连接 / 探测 / 校验 / 换名每个阶段都刷一行状态，
+            // 不再出现「点了联网但一行进度都看不到」的空窗期。
+            onStatus = { status ->
+                tickHandler.post {
+                    if (!isFinishing && !isDestroyed) {
+                        updatingRow?.let { r ->
+                            r.updateStatusText = status
+                            r.renderUpdateProgress()
+                        }
                     }
                 }
             }
@@ -1529,7 +1544,25 @@ class MainActivity : Activity() {
                 })
             }
         )
-        dialog = AlertDialog.Builder(this).setView(card.root).setCancelable(false).create()
+        // v1.0.0.102：右上角加一个独立的关闭按钮。
+        // 用 FrameLayout 把卡片套起来叠一个「×」，不动公共的 dialog_styled 布局，
+        // 这样其它确认框 / 更新提示框的外观完全不受影响。
+        val wrap = FrameLayout(this)
+        wrap.addView(card.root, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val close = TextView(this).apply {
+            text = "×"
+            textSize = 24f
+            setTextColor(Color.parseColor("#8FE3FF"))
+            gravity = Gravity.CENTER
+            contentDescription = "关闭"
+        }
+        wrap.addView(close, FrameLayout.LayoutParams(
+            dp(36), dp(36), Gravity.TOP or Gravity.END).apply {
+            setMargins(0, dp(2), dp(2), 0)
+        })
+        close.setOnClickListener { dialog?.dismiss() }
+        dialog = AlertDialog.Builder(this).setView(wrap).setCancelable(false).create()
         dialog?.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         dialog?.show()
         dialog?.window?.setLayout(
@@ -2410,6 +2443,8 @@ class MainActivity : Activity() {
         lateinit var netBtn: Button     // v1.0.0.88：视频按钮旁的「联网」更新素材按钮
         lateinit var updateTv: TextView // v1.0.0.88：更新进度行，点它切百分比
         var updatePercent = false
+        // v1.0.0.102：当前阶段状态（连接中 / 校验中 / 替换中…），始终显示在这行进度前面
+        var updateStatusText = ""
         private var lastDone = 0L
         private var lastTotal = 0L
         private var lastIndex = 0
@@ -2518,6 +2553,7 @@ class MainActivity : Activity() {
             netBtn.visibility = if (isTimer) View.VISIBLE else View.GONE
             // v1.0.0.88：卡片重建时收起上一轮的更新进度，别把旧进度带到别的计时器上
             updatePercent = false
+            updateStatusText = ""
             lastDone = 0L
             lastTotal = 0L
             updateTv.visibility = View.GONE
@@ -2593,11 +2629,12 @@ class MainActivity : Activity() {
         fun renderUpdateProgress() {
             if (!::updateTv.isInitialized) return
             val pct = if (lastTotal > 0L) ((lastDone * 100L) / lastTotal).coerceIn(0L, 100L) else 0L
+            val prefix = if (updateStatusText.isEmpty()) "" else "$updateStatusText · "
             updateTv.text = if (updatePercent) {
-                "更新素材 ${pct}% · 第${lastIndex}/${lastCount}段 · 点此切进度"
+                "${prefix}更新素材 ${pct}% · 第${lastIndex}/${lastCount}段 · 点此切进度"
             } else {
                 val mb = { v: Long -> String.format(Locale.CHINA, "%.1fMB", v / 1048576f) }
-                "更新素材 ${mb(lastDone)} / ${mb(lastTotal)} · 第${lastIndex}/${lastCount}段 · 点此切百分比"
+                "${prefix}更新素材 ${mb(lastDone)} / ${mb(lastTotal)} · 第${lastIndex}/${lastCount}段 · 点此切百分比"
             }
         }
 
