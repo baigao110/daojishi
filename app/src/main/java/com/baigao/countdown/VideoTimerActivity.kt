@@ -98,6 +98,10 @@ object VideoLibraryUpdater {
                 }
             }
         }
+        // v1.0.0.99：更新正在跑时绝不碰临时文件——播放页 onCreate 也会调 cleanup，
+        // 若此时把下载到一半的 .download 删了，更新必然失败，表现就是「无法联网更新素材」。
+        // 更新线程自己在 finally 里会清理临时文件，这里跳过即可。
+        if (busy.get()) return
         for (f in dir.listFiles() ?: emptyArray()) {
             val n = f.name
             if (n.endsWith(".download") || n.endsWith(".new")) {
@@ -128,6 +132,11 @@ object VideoLibraryUpdater {
             val dir = File(app.filesDir, "timer_videos")
             val temps = arrayOfNulls<File>(clips.size)
             val swapped = BooleanArray(clips.size)
+            // v1.0.0.99：更新前快照字幕映射。失败时精确恢复到更新前的状态，
+            // 而不是一律删光——原逻辑把已是完整版的映射也清掉，导致完整素材配 40 秒内置字幕，
+            // 观感就是「更新完只有片段」。
+            val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val mapSnapshot = clips.associateWith { clip -> prefs.getString("subtitle_${clip.asset}", null) }
             try {
                 if (!dir.exists() && !dir.mkdirs()) throw IOException("无法创建视频目录")
                 cleanup(app)  // 先自愈上次被杀进程留下的 .bak / 临时文件
@@ -135,22 +144,22 @@ object VideoLibraryUpdater {
                 val urls = clips.map { it.url }.shuffled()
                 val sizes = LongArray(clips.size) { -1L }
                 for (i in clips.indices) {
-                    // v1.0.0.97：HEAD 是判定完整版的唯一可靠依据，拿不到就重试一次；
-                    // 两次都拿不到宁可放弃这一轮，也绝不用「看着够大」的片段冒充完整版。
-                    for (headTry in 0..1) {
-                        sizes[i] = try {
-                            val c = URL(urls[i]).openConnection() as HttpURLConnection
-                            c.connectTimeout = 12000
-                            c.readTimeout = 12000
-                            c.requestMethod = "HEAD"
-                            c.setRequestProperty("User-Agent", "Mozilla/5.0")
-                            val n = c.contentLength.toLong()
-                            c.disconnect()
-                            if (n > 0) n else -1L
-                        } catch (_: Throwable) {
-                            -1L
-                        }
-                        if (sizes[i] > 0) break
+                    // v1.0.0.99：HEAD 只用来预估进度条的总大小，不再是「能否更新」的硬门槛。
+                    // v1.0.0.97 把 HEAD 长度当成放行的唯一依据（want > 0 才准换名），
+                    // 真机移动网络 / 运营商会拦截 HEAD 或让它超时，于是 want=-1，4 段全部判失败，
+                    // 整轮直接放弃——这就是「无法联网更新素材」的根因。
+                    // 现在每段只试一次、拿到就用、拿不到就算了，绝不因此放弃本轮。
+                    sizes[i] = try {
+                        val c = URL(urls[i]).openConnection() as HttpURLConnection
+                        c.connectTimeout = 8000
+                        c.readTimeout = 8000
+                        c.requestMethod = "HEAD"
+                        c.setRequestProperty("User-Agent", "Mozilla/5.0")
+                        val n = c.contentLength.toLong()
+                        c.disconnect()
+                        if (n > 0) n else -1L
+                    } catch (_: Throwable) {
+                        -1L
                     }
                 }
                 var total = 0L
@@ -184,6 +193,10 @@ object VideoLibraryUpdater {
                             conn.connectTimeout = 20000
                             conn.readTimeout = 30000
                             conn.setRequestProperty("User-Agent", "Mozilla/5.0")
+                            // v1.0.0.99：优先用 GET 自身声明的长度做完整性校验。
+                            // 真实下载 CDN 必带 Content-Length 且与实下字节一致；中途断流时 size 会偏小，
+                            // 一眼就能判出来。不再依赖可能被真机网络拦截的 HEAD。
+                            val getLen = try { conn.contentLength.toLong() } catch (_: Throwable) { -1L }
                             conn.inputStream.use { input ->
                                 FileOutputStream(tmp).use { out ->
                                     val buf = ByteArray(128 * 1024)
@@ -198,13 +211,19 @@ object VideoLibraryUpdater {
                             }
                             conn.disconnect()
                             val size = tmp.length()
-                            val want = sizes[i]
-                            // v1.0.0.97：完整版判定收紧——必须 HEAD 拿到长度，且实下字节与它一致
-                            // （4KB 内偏差容忍 CDN 响应差异），再加 >=4MB 双保险。
-                            // 内置 40 秒片段约 1.3MB，且 HEAD 长度对不上，两份条件都挡得住。
-                            // 再不允许「HEAD 拿不到就 >=4MB 放行」：那条兜底会把半截内容当完整版。
-                            ok = want > 0 && size >= COMPLETE_MIN_SIZE &&
-                                    kotlin.math.abs(size - want) <= 4096L
+                            // v1.0.0.99：放行依据改为「GET 自身声明长度」，HEAD 只作备用。
+                            // 优先顺序：GET 长度 > HEAD 长度。两者都拿不到时才用 >=6MB 兜底
+                            // （内置 40 秒片段约 1.3MB，四条完整素材 8~26MB，6MB 足以区分）。
+                            // 只要拿到长度，就要求实下字节与它一致（4KB 容差），半截一律挡掉。
+                            val want = if (getLen > 0) getLen else sizes[i]
+                            ok = if (want > 0) {
+                                size >= COMPLETE_MIN_SIZE &&
+                                        kotlin.math.abs(size - want) <= 4096L
+                            } else {
+                                // 连 GET 都没给长度（极少数分块传输）：用 6MB 硬门槛，
+                                // 宁可本轮放弃也不能把半截内容当完整相声/小品。
+                                size >= 6L * 1024 * 1024
+                            }
                         } catch (_: Throwable) {
                             ok = false
                         }
@@ -244,10 +263,16 @@ object VideoLibraryUpdater {
             } catch (_: Throwable) {
                 resultMsg = "更新失败，已保留原来的完整素材，请重试"
             } finally {
-                // 任何一步失败都把旧素材换回来，映射也清掉回到内置时间轴
-                if (!resultOk) {
-                    app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().apply {
-                        for (clip in clips) remove("subtitle_${clip.asset}")
+                // v1.0.0.99：失败时把字幕映射恢复到更新前的快照。
+                // 只有真正换过名（swapped）才可能动过映射；没换名就一个字节都不碰，
+                // 更不能把完整版已有的映射删成 40 秒内置那套。
+                if (!resultOk && swapped.any { it }) {
+                    prefs.edit().apply {
+                        for (clip in clips) {
+                            val old = mapSnapshot[clip]
+                            if (old == null) remove("subtitle_${clip.asset}")
+                            else putString("subtitle_${clip.asset}", old)
+                        }
                     }.apply()
                 }
                 for (i in clips.indices) {
@@ -537,10 +562,12 @@ class VideoTimerActivity : Activity() {
      * 逐字跟着语音 / 口型走；句间停顿保留上一句，不闪空。
      */
     private fun updateSubtitle() {
-        if (destroyed.get() || currentClip == null) return
+        // v1.0.0.99：退出过程中 isFinishing/isDestroyed 可能已置位而 destroyed 还没轮到，
+        // 这里一并挡住；读播放器位置的异常统一兜 Throwable，避免 native 侧报错冲出回调。
+        if (destroyed.get() || isFinishing || isDestroyed || currentClip == null) return
         val cues = currentCues
         if (cues.isEmpty()) return
-        val pos = try { videoView.currentPosition } catch (_: Exception) { 0 }
+        val pos = try { videoView.currentPosition } catch (_: Throwable) { lastKnownPosition }
         if (pos < cues.first().start) {
             // 开场还没说话：先不显示，免得字幕早于口型
             subtitleTv.visibility = View.GONE
@@ -791,6 +818,9 @@ class VideoTimerActivity : Activity() {
         } catch (_: Throwable) {}
         saveProgress()
         prepThread?.interrupt()
+        // v1.0.0.99：先 pause 让 MediaPlayer 从播放态降下来再 stopPlayback，
+        // 直接对正在解码/seek 的播放器 stop，部分机型 native 层会崩（catch 不住）。
+        try { videoView.pause() } catch (_: Throwable) {}
         try {
             videoView.stopPlayback()
         } catch (_: Throwable) {}
