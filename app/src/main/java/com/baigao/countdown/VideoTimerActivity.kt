@@ -62,6 +62,13 @@ object TimerVideoClips {
  */
 object VideoLibraryUpdater {
     private const val PREFS = "timer_video_library"
+    /**
+     * v1.0.0.102：落盘的更新事务记录。
+     * 之前 busy 只是内存变量，进程被杀就消失，四段换名又没有落盘标记，
+     * 杀在换名中途就会留下「前几段完整版 + 后几段片段」的混合状态，字幕映射也停在旧值。
+     * 现在换名前先写这个文件（含字幕映射快照），启动自愈据此整体回滚，保证四段永远一致。
+     */
+    private const val MARKER = "library_tx.json"
     /** 完整素材至少 4MB；内置 40 秒片段约 1.3MB，进不来。 */
     private const val COMPLETE_MIN_SIZE = 4L * 1024 * 1024
     private val busy = AtomicBoolean(false)
@@ -83,33 +90,80 @@ object VideoLibraryUpdater {
         if (busy.get()) return
         val dir = File(ctx.filesDir, "timer_videos")
         if (!dir.exists()) return
+        val marker = File(dir, MARKER)
+        val inTransaction = marker.exists()
+        val tx = if (inTransaction) {
+            try {
+                JSONObject(String(marker.readBytes(), Charsets.UTF_8))
+            } catch (_: Throwable) {
+                JSONObject()   // 文件损坏也要按「有事务」处理，宁可多回滚一次
+            }
+        } else null
+
         for (clip in TimerVideoClips.CLIPS) {
             val target = File(dir, clip.asset)
             val bak = File(dir, clip.asset + ".bak")
-            if (!bak.exists()) continue
-            val targetIsComplete = target.exists() && target.length() >= COMPLETE_MIN_SIZE
-            if (targetIsComplete) {
-                // 完整版已就位：.bak 是过期备份（老版本更新成功后忘了删），清掉，绝不回滚
-                try { bak.delete() } catch (_: Throwable) {}
-            } else {
-                // 正式文件缺失 / 不完整：把备份换回来；只有换回成功才删备份
-                val restored = try {
-                    if (target.exists()) target.delete()
-                    bak.renameTo(target)
-                } catch (_: Throwable) {
-                    false
-                }
-                if (restored) {
-                    try { bak.delete() } catch (_: Throwable) {}
+            if (bak.exists()) {
+                if (inTransaction) {
+                    // v1.0.0.102：上次进程被杀在换名中途。四段必须整体回滚到更新前，
+                    // 绝不能只回滚 .bak 存在的那几段——否则就会留下「部分完整 + 部分片段」。
+                    try {
+                        if (target.exists()) target.delete()
+                        bak.renameTo(target)
+                    } catch (_: Throwable) {}
+                } else {
+                    val targetIsComplete = target.exists() && target.length() >= COMPLETE_MIN_SIZE
+                    if (targetIsComplete) {
+                        // 完整版已就位：.bak 是过期备份（老版本更新成功后忘了删），清掉，绝不回滚
+                        try { bak.delete() } catch (_: Throwable) {}
+                    } else {
+                        // 正式文件缺失 / 不完整：把备份换回来；只有换回成功才删备份
+                        val restored = try {
+                            if (target.exists()) target.delete()
+                            bak.renameTo(target)
+                        } catch (_: Throwable) {
+                            false
+                        }
+                        if (restored) {
+                            try { bak.delete() } catch (_: Throwable) {}
+                        }
+                    }
                 }
             }
+        }
+        if (inTransaction && tx != null) {
+            // 字幕映射也要跟着事务一起回滚：完整版素材配 40 秒内置时间轴就是「只有片段」的观感
+            try {
+                val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                prefs.edit().apply {
+                    for (clip in TimerVideoClips.CLIPS) {
+                        val old = tx.optString(clip.asset, "")
+                        if (old.isEmpty()) remove("subtitle_${clip.asset}")
+                        else putString("subtitle_${clip.asset}", old)
+                    }
+                }.apply()
+            } catch (_: Throwable) {}
+            try { marker.delete() } catch (_: Throwable) {}
         }
         for (f in dir.listFiles() ?: emptyArray()) {
             val n = f.name
-            if (n.endsWith(".download") || n.endsWith(".new")) {
+            if (n.endsWith(".download") || n.endsWith(".new") ||
+                    n.endsWith(".builtin") || n.endsWith(".tx")) {
                 try { f.delete() } catch (_: Throwable) {}
             }
         }
+    }
+
+    /** 落盘事务记录：内容就是更新前的字幕映射快照，进程被杀后 cleanup 据此整体回滚。 */
+    private fun writeTx(dir: File, snapshot: Map<TimerVideoClips.Clip, String?>) {
+        val o = JSONObject()
+        o.put("at", System.currentTimeMillis())
+        for ((clip, v) in snapshot) o.put(clip.asset, v ?: "")
+        val tmp = File(dir, MARKER + ".tx")
+        FileOutputStream(tmp).use {
+            it.write(o.toString().toByteArray(Charsets.UTF_8))
+        }
+        if (!tmp.renameTo(File(dir, MARKER))) throw IOException("无法写入更新事务记录")
     }
 
     fun lastUpdated(ctx: Context): Long =
@@ -157,7 +211,9 @@ object VideoLibraryUpdater {
     fun update(
         ctx: Context,
         onProgress: (done: Long, total: Long, index: Int, count: Int) -> Unit,
-        onDone: (ok: Boolean, message: String) -> Unit
+        onDone: (ok: Boolean, message: String) -> Unit,
+        /** v1.0.0.102：阶段状态（连接中 / 校验中 / 换名中…），让进度行永远有话说。 */
+        onStatus: (String) -> Unit = { _ -> }
     ) {
         if (!busy.compareAndSet(false, true)) {
             main.post { onDone(false, "正在更新中，请稍候") }
@@ -165,6 +221,9 @@ object VideoLibraryUpdater {
         }
         // 只留应用上下文：更新期间页面退出 / 旋转都不会持有 Activity，也不会内存泄漏
         val app = ctx.applicationContext
+        fun status(s: String) {
+            main.post { onStatus(s) }
+        }
         Thread {
             var resultOk = false
             var resultMsg = "更新未完成，已保留原来的完整素材，请重试"
@@ -179,6 +238,10 @@ object VideoLibraryUpdater {
             val mapSnapshot = clips.associateWith { clip -> prefs.getString("subtitle_${clip.asset}", null) }
             try {
                 if (!dir.exists() && !dir.mkdirs()) throw IOException("无法创建视频目录")
+                // v1.0.0.102：先落盘事务记录。进程在换名中途被杀时，下次启动 cleanup 会
+                // 按这份快照把四段素材和字幕映射一起回滚，绝不留混合状态。
+                writeTx(dir, mapSnapshot)
+                status("正在连接素材服务器…")
                 // v1.0.0.100：这里不再调 cleanup——busy 已置位，cleanup 会直接跳过；
                 // 启动自愈由播放页 onCreate 的 cleanup 负责，本轮的 .bak/.new 由 finally 清理。
                 // 每次更新把几条直链重新洗牌后落到固定文件名，素材组合会跟着变
@@ -191,9 +254,11 @@ object VideoLibraryUpdater {
                     // 整轮直接放弃——这就是「无法联网更新素材」的根因。
                     // 现在每段只试一次、拿到就用、拿不到就算了，绝不因此放弃本轮。
                     sizes[i] = try {
+                        // v1.0.0.102：超时收紧，弱网下最多几秒就进入下一段，
+                        // 避免连着 4 段 HEAD 卡住几十秒却一行进度都不刷。
                         val c = URL(urls[i]).openConnection() as HttpURLConnection
-                        c.connectTimeout = 8000
-                        c.readTimeout = 8000
+                        c.connectTimeout = 6000
+                        c.readTimeout = 6000
                         c.requestMethod = "HEAD"
                         c.setRequestProperty("User-Agent", "Mozilla/5.0")
                         val n = c.contentLength.toLong()
@@ -221,6 +286,7 @@ object VideoLibraryUpdater {
                 }
                 var allComplete = true
                 for (i in clips.indices) {
+                    status("正在下载第 ${i + 1}/${clips.size} 段…")
                     val tmp = File(dir, clips[i].asset + ".download")
                     temps[i] = tmp
                     val before = done
@@ -230,9 +296,11 @@ object VideoLibraryUpdater {
                         done = before
                         if (tmp.exists()) tmp.delete()
                         try {
+                            // v1.0.0.102：连接 / 读取超时收紧到 12s / 20s，
+                            // 最长一轮约 4 分钟而不是 7 分钟，且每段都有阶段状态可见。
                             val conn = URL(urls[i]).openConnection() as HttpURLConnection
-                            conn.connectTimeout = 20000
-                            conn.readTimeout = 30000
+                            conn.connectTimeout = 12000
+                            conn.readTimeout = 20000
                             conn.setRequestProperty("User-Agent", "Mozilla/5.0")
                             // v1.0.0.99：优先用 GET 自身声明的长度做完整性校验。
                             // 真实下载 CDN 必带 Content-Length 且与实下字节一致；中途断流时 size 会偏小，
@@ -271,9 +339,12 @@ object VideoLibraryUpdater {
                     }
                     if (!ok) allComplete = false
                     report(i + 1, true)
+                    status(if (ok) "第 ${i + 1}/${clips.size} 段下载完成，正在校验…"
+                           else "第 ${i + 1}/${clips.size} 段下载失败，正在重试…")
                     if (!allComplete) break
                 }
                 if (allComplete && temps.all { it != null && it.exists() }) {
+                    status("四段素材齐全，正在替换…")
                     // 原子换名：旧文件先退到 .bak，新文件再改名就位；
                     // 不用 copyTo，进程被杀也不会把正式文件写成半截。
                     for (i in clips.indices) {
@@ -290,13 +361,15 @@ object VideoLibraryUpdater {
                     for (i in clips.indices) {
                         TimerVideoSubtitles.rememberAsset(app, clips[i].asset, urls[i])
                     }
-                    app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                        .putLong("updated_at", System.currentTimeMillis()).apply()
-                    // v1.0.0.97：成功后立刻删掉旧素材备份和事务标记。
-                    // 少了这一步，下次打开视频页 cleanup 会把刚换好的完整版又换回片段。
+                    prefs.edit().putLong("updated_at", System.currentTimeMillis()).apply()
+                    // v1.0.0.102：顺序很关键——先撤事务记录，再删 .bak。
+                    // 反过来杀在两步之间：新文件已就位、.bak 已删，但残留的事务记录会让
+                    // 下次 cleanup 把字幕映射回滚成旧的，又是「只有片段」的观感。
+                    try { File(dir, MARKER).delete() } catch (_: Throwable) {}
                     for (clip in clips) {
                         try { File(dir, clip.asset + ".bak").delete() } catch (_: Throwable) {}
                     }
+                    status("更新完成")
                     resultOk = true
                     resultMsg = "视频素材已更新为完整版，下次点开就是新素材"
                 }
@@ -332,6 +405,11 @@ object VideoLibraryUpdater {
                     }
                     temps[i]?.let { if (it.exists()) it.delete() }
                     File(dir, clips[i].asset + ".new").let { if (it.exists()) it.delete() }
+                }
+                // 失败也要撤事务记录：文件与映射都已恢复，不能让下次启动再回滚一遍
+                if (!resultOk) {
+                    try { File(dir, MARKER).delete() } catch (_: Throwable) {}
+                    status("更新未完成，已保留原素材")
                 }
                 busy.set(false)
             }
@@ -543,6 +621,7 @@ class VideoTimerActivity : Activity() {
                 mediaPlayer = mp
                 mp.setVolume(1f, 1f)
                 applySpeed()
+                emptyQueueRetries = 0
                 loadingTv.visibility = View.GONE
                 everPlayed = true
                 // 选「继续播放」时从上次的秒数接上，只接一次
@@ -665,64 +744,90 @@ class VideoTimerActivity : Activity() {
     private fun startLocalSequence(excludeUrl: String?) {
         val ctx = this
         prepThread = Thread {
-            // 先按顺序把 4 段都准备到本地，几 MB 文件复制是毫秒级。
-            // v1.0.0.100：更新进行中 copyAssetIfNeeded 会跳过，这里等更新结束后重试，
-            // 免得把「正在更新」误报成「内置视频不可用，请重装」。
-            val local = mutableListOf<Ready>()
-            var prepWait = 0
-            while (local.isEmpty() && prepWait < 60 && !cancelled.get()) {
-                for (clip in TimerVideoClips.CLIPS) {
-                    if (cancelled.get()) return@Thread
-                    val f = copyAssetIfNeeded(clip)
-                    if (f != null && f.length() > 1024L) {
-                        // 完整素材更新过就用完整时间轴，否则用内置 40 秒那套
-                        local.add(Ready(clip, f, TimerVideoSubtitles.cuesFor(ctx, clip.asset)))
+            // v1.0.0.102：整段必须兜住 Throwable。onDestroy 会 interrupt 本线程，
+            // 若此时正卡在 queue.put()，抛出的 InterruptedException 属于未捕获异常，
+            // Android 对任何线程的未捕获异常都会杀进程——「退出视频 APP 闪退」就是这条路径。
+            try {
+                // 先按顺序把 4 段都准备到本地，几 MB 文件复制是毫秒级。
+                // v1.0.0.102：更新进行中已有本地文件的那段照常可用（copyAssetIfNeeded 先查文件），
+                // 只有真正缺文件的段才等更新结束，最多等 120 秒无进展，
+                // 期间显示「视频素材正在更新，正在准备…」，不再干巴巴卡在「正在准备视频…」。
+                val local = mutableListOf<Ready>()
+                var prepWait = 0
+                while (local.size < TimerVideoClips.CLIPS.size && prepWait < 240 && !cancelled.get()) {
+                    var added = 0
+                    for (clip in TimerVideoClips.CLIPS) {
+                        if (cancelled.get()) break
+                        if (local.any { it.clip.asset == clip.asset }) continue
+                        val f = copyAssetIfNeeded(clip) ?: continue
+                        if (f.length() > 1024L) {
+                            // 完整素材更新过就用完整时间轴，否则用内置 40 秒那套
+                            local.add(Ready(clip, f, TimerVideoSubtitles.cuesFor(ctx, clip.asset)))
+                            added++
+                        }
+                    }
+                    if (added == 0) {
+                        prepWait++
+                        if (prepWait == 1) {
+                            handler.post {
+                                if (!destroyed.get() && !isFinishing && !isDestroyed) {
+                                    loadingTv.text = "视频素材正在更新，正在准备…"
+                                }
+                            }
+                        }
+                        try { Thread.sleep(500L) } catch (_: InterruptedException) { break }
+                    } else {
+                        prepWait = 0
                     }
                 }
                 if (local.isEmpty()) {
-                    prepWait++
-                    try { Thread.sleep(500L) } catch (_: InterruptedException) { return@Thread }
-                }
-            }
-            if (local.isEmpty()) {
-                handler.post {
-                    if (!destroyed.get() && !isFinishing && !isDestroyed) {
-                        loadingTv.visibility = View.VISIBLE
-                        loadingTv.text = "内置视频不可用，请重装本应用"
+                    handler.post {
+                        if (!destroyed.get() && !isFinishing && !isDestroyed) {
+                            loadingTv.visibility = View.VISIBLE
+                            loadingTv.text = "视频素材暂不可用，请稍后重试"
+                        }
                     }
+                    return@Thread
                 }
-                return@Thread
-            }
+                localPool = local.toList()
 
-            var first = true
-            // 只有首轮需要避开刚看过的那段；后续轮次正常随机
-            var avoid = excludeUrl
-            val initial: Ready? = if (!resumeUrl.isNullOrBlank()) {
-                local.find { it.clip.asset == resumeUrl }
-            } else null
-
-            if (initial != null) {
-                queue.put(initial)
-                first = false
-                handler.post { playNext() }
-            }
-
-            while (!cancelled.get()) {
-                val pool = if (avoid.isNullOrBlank()) {
-                    local.shuffled()
-                } else {
-                    local.filter { it.clip.asset != avoid }.shuffled() +
-                            local.filter { it.clip.asset == avoid }
+                // v1.0.0.102：用可中断的 offer 代替 put，退出时 interrupt 不会抛未捕获异常
+                fun enqueue(item: Ready): Boolean = try {
+                    queue.offer(item, 300L, java.util.concurrent.TimeUnit.MILLISECONDS)
+                } catch (_: InterruptedException) {
+                    false
                 }
-                for (item in pool) {
-                    if (cancelled.get()) return@Thread
-                    queue.put(item)
-                    if (first) {
-                        first = false
-                        handler.post { playNext() }
+
+                var first = true
+                // 只有首轮需要避开刚看过的那段；后续轮次正常随机
+                var avoid = excludeUrl
+                val initial: Ready? = if (!resumeUrl.isNullOrBlank()) {
+                    local.find { it.clip.asset == resumeUrl }
+                } else null
+
+                if (initial != null && enqueue(initial)) {
+                    first = false
+                    handler.post { playNext() }
+                }
+
+                while (!cancelled.get()) {
+                    val pool = if (avoid.isNullOrBlank()) {
+                        local.shuffled()
+                    } else {
+                        local.filter { it.clip.asset != avoid }.shuffled() +
+                                local.filter { it.clip.asset == avoid }
                     }
+                    for (item in pool) {
+                        if (cancelled.get() || !enqueue(item)) break
+                        if (first) {
+                            first = false
+                            handler.post { playNext() }
+                        }
+                    }
+                    avoid = null
                 }
-                avoid = null
+            } catch (_: Throwable) {
+                // 退出过程中 interrupt / 播放器释放引发的异常一律吞掉，绝不让线程带着异常结束
             }
         }.apply {
             isDaemon = true
@@ -732,6 +837,10 @@ class VideoTimerActivity : Activity() {
 
     // 本地待播队列：只放内置文件，最多 2 段，切换不用等 I/O
     private val queue = java.util.concurrent.LinkedBlockingQueue<Ready>(4)
+    // v1.0.0.102：记住已准备好的素材，换名窗口导致 setVideoPath 失败时可重试，
+    // 不让播放器停在「正在准备视频…」
+    private var localPool: List<Ready> = emptyList()
+    private var emptyQueueRetries = 0
 
     /**
      * 从 assets 复制到 filesDir；目标文件已存在且完整就直接用，不再重复复制。
@@ -742,11 +851,14 @@ class VideoTimerActivity : Activity() {
      * ② 目标已是完整版（>=4MB）直接用；③ 复制写到临时文件再原子改名，不留半截正式文件。
      */
     private fun copyAssetIfNeeded(clip: TimerVideoClips.Clip): File? {
-        if (VideoLibraryUpdater.isBusy()) return null
         val dir = File(filesDir, "timer_videos")
         if (!dir.exists() && !dir.mkdirs()) return null
         val target = File(dir, clip.asset)
+        // v1.0.0.102：关键顺序——先看本地已有文件，再看 busy。
+        // 旧版一进来就判 busy 返回 null，更新期间哪怕四段素材都在磁盘上，
+        // 播放页也一段都拿不到，一直卡在「正在准备视频…」，看起来就是播放失败。
         if (target.exists() && target.length() > 1024L) return target
+        if (VideoLibraryUpdater.isBusy()) return null
         val tmp = File(dir, clip.asset + ".builtin")
         return try {
             if (tmp.exists()) tmp.delete()
@@ -775,13 +887,26 @@ class VideoTimerActivity : Activity() {
         if (destroyed.get() || isFinishing || isDestroyed || cancelled.get()) return
         val next = queue.poll()
         if (next == null) {
-            try {
-                videoView.seekTo(0)
-                videoView.start()
-            } catch (_: Exception) {
+            // v1.0.0.102：队列空且播放器还没起来时，重新塞一段已准备好的素材再试，
+            // 不能让 onError 之后一路 poll 空队列，最后卡在「正在准备视频…」。
+            if (emptyQueueRetries < 3) {
+                emptyQueueRetries++
+                val fallback = localPool.firstOrNull { it.file.exists() }
+                if (fallback != null) queue.offer(fallback)
+                handler.postDelayed({
+                    if (!destroyed.get() && !isFinishing && !isDestroyed) playNext()
+                }, 400L)
+            } else {
+                handler.post {
+                    if (!destroyed.get() && !isFinishing && !isDestroyed) {
+                        loadingTv.visibility = View.VISIBLE
+                        loadingTv.text = "视频暂时放不了，点返回后重试"
+                    }
+                }
             }
             return
         }
+        emptyQueueRetries = 0
         currentClip = next.clip
         currentCues = next.cues
         titleTv.text = "$timerTitle · ${next.clip.title}（逐字中文字幕）"
@@ -796,9 +921,19 @@ class VideoTimerActivity : Activity() {
             p
         } else 0
         try {
-            videoView.setVideoPath(next.file.absolutePath)
+            // 更新换名窗口里旧 File 对象可能已不存在，重新按文件名取当前实际文件
+            val path = if (next.file.exists()) next.file.absolutePath else {
+                val fresh = File(filesDir, "timer_videos/${next.clip.asset}")
+                if (fresh.exists() && fresh.length() > 1024L) fresh.absolutePath
+                else next.file.absolutePath
+            }
+            videoView.setVideoPath(path)
         } catch (_: Throwable) {
-            // 文件正在被更新换名 / 页面正在退出：跳过这段，下一段照常走
+            // 文件正被换名：这段放回队尾稍后重试，绝不让画面停在「正在准备视频…」
+            try { queue.offer(next) } catch (_: Throwable) {}
+            handler.postDelayed({
+                if (!destroyed.get() && !isFinishing && !isDestroyed) playNext()
+            }, 400L)
         }
     }
 
@@ -866,6 +1001,8 @@ class VideoTimerActivity : Activity() {
         // v1.0.0.97：销毁顺序——先置位挡回调、撤销定时器、断开底层 MediaPlayer 引用，
         // 再保存续播（只读 tick 缓存的位置）、停播放器。任何一步都不让已释放播放器接到调用。
         handler.removeCallbacks(tick)
+        // v1.0.0.102：一并撤掉 playNext 的延迟重试，退出后不再有回调摸播放器
+        handler.removeCallbacksAndMessages(null)
         cancelled.set(true)
         try {
             videoView.setOnPreparedListener(null)
