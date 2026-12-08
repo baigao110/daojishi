@@ -23,17 +23,23 @@ so you only need to glance at it to check how much time is left.
 
 ---
 
-## Current Version & Recent Updates (v1.0.0.98)
+## Current Version & Recent Updates (v1.0.0.99)
 
-> Latest version: **v1.0.0.98** (versionCode 235). Download the latest APK from
+> Latest version: **v1.0.0.99** (versionCode 236). Download the latest APK from
 > [Releases](https://github.com/baigao110/daojishi/releases/latest) and install directly.
+
+What changed in v1.0.0.99:
+
+- **Fixes "can't update media over the network"**: the full-version check no longer relies on HEAD requests, which are often blocked by mobile carriers; it now validates against the Content-Length returned by the real download, so a complete download always succeeds.
+- **Fixes "updated media is only a short clip"**: a failed update no longer wipes existing full-version subtitle mappings; it restores the exact pre-update state, so full media never gets paired with the built-in 40-second subtitles.
+- **Opening the video page mid-update no longer deletes in-progress temp files**, and leaving the video page is more crash-resistant: subtitle reads catch all errors and the player is paused before being stopped.
 
 What changed in v1.0.0.98:
 
 - **Update prompt drops the three boxed lines**: the orange "Release notes" heading and the two template lines at the top of the note (a lone "(6215 KB)" size and the "Countdown for Android v1.0.0.97" banner) are gone.
 - **The real release notes stay**: the note body is back under a subtle gray "Release notes:" label. Release date / current version / total APK size and all three buttons are unchanged.
 
-What changed in v1.0.0.97:
+Earlier (v1.0.0.97):
 
 - **Media updates are no longer partial clips**: the old-file backup is deleted right after a successful update, so reopening the video page no longer swaps a freshly downloaded full routine back to the built-in 40-second clip.
 - **Stricter full-version check**: a download counts as complete only if the server reports an exact length and the downloaded bytes match it.
