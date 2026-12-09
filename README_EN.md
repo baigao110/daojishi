@@ -23,10 +23,19 @@ so you only need to glance at it to check how much time is left.
 
 ---
 
-## Current Version & Recent Updates (v1.0.0.103)
+## Current Version & Recent Updates (v1.0.0.105)
 
-> Latest version: **v1.0.0.103** (versionCode 239). Download the latest APK from
+> Latest version: **v1.0.0.105** (versionCode 240). Download the latest APK from
 > [Releases](https://github.com/baigao110/daojishi/releases/latest) and install directly.
+
+What changed in v1.0.0.105:
+
+- **About 12 hours of media**: the complete crosstalk/skit pool grew from 4 to 39 full-length items (3–129 minutes each, about 12 hours in total). No more 40-second excerpts.
+- **Incremental download**: "Go online" now skips clips already on the device. A failure affects only that one clip; tapping again resumes the rest. Each clip is verified and atomically renamed, so an interruption never leaves a half-written file. The full library is about 2.8GB and can be downloaded in batches.
+- **Full clips only for playback**: once any complete clip has been downloaded, only complete clips are queued. The built-in 40-second excerpts are used only when nothing complete is available.
+- **12-hour material cycle**: timers longer than 12 hours keep looping; timers over 24 hours still display as years/months/days/hours/minutes/seconds.
+- **Subtitles stay aligned**: the first four clips keep their real speech timelines and word-by-word Chinese subtitles; other complete clips have no speech timeline, so no subtitles are shown instead of reusing the wrong one.
+- Update progress is still persisted and shown live on the card, and survives leaving the page or rebuilding the list.
 
 What changed in v1.0.0.103:
 
@@ -36,7 +45,7 @@ What changed in v1.0.0.103:
 - **No more "Preparing video" hang mid-update**: media renaming and opening now share one file lock, so the player can never open a half-renamed file.
 - **No more crash on leaving the video page**: the whole teardown path is guarded and `super.onDestroy()` runs in a `finally` block.
 
-What changed in v1.0.0.102:
+What changed earlier in v1.0.0.102:
 
 - Subtitle mappings were snapshotted to an on-disk transaction before swapping, so media and subtitles roll back together; status lines were added to the progress row; the resume dialog gained a close button.
 
