@@ -5,6 +5,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
@@ -18,7 +19,10 @@ import android.view.WindowManager
  * 系统闹钟能在锁屏上一直亮着，靠的也正是「一个挂在锁屏之上的全屏 Activity + FLAG_KEEP_SCREEN_ON」。
  *
  * 所以这一页：
- * - 全屏、**全透明**：锁屏界面、锁屏通知栏（倒计时就在那儿）照常看得见，一点不挡；
+ * - v1.0.0.109 起改成**右上角 1dp 的小窗**而不是全屏：以前全屏 translucent + showWhenLocked
+ *   的窗口在部分国产 ROM 上会顶掉锁屏 Keyguard 的绘制，用户「展开悬浮窗 → 锁屏 → 点亮」
+ *   时看到的就是一片黑。缩成 1dp 后窗口仍带 FLAG_KEEP_SCREEN_ON（常亮照旧），
+ *   但不再覆盖整块屏幕，锁屏界面 / 通知该显示照常显示。
  * - **不抢焦点、不拦触摸**（FLAG_NOT_FOCUSABLE / FLAG_NOT_TOUCHABLE）：锁屏该划还能划、
  *   通知该点还能点，摸到我们身上时立刻自己退开（见 [dispatchTouchEvent]），绝不会把人锁在门外；
  * - 只做一件事：把屏幕按在亮着的状态；每秒检查一次条件，开关关了 / 通知收掉了 /
@@ -59,6 +63,10 @@ class LockKeepActivity : Activity() {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         )
+        // v1.0.0.109：缩成右上角 1dp 小窗。FLAG_KEEP_SCREEN_ON 只看窗口是否"可见"，
+        // 与窗口大小无关，1dp 一样能把屏幕按住亮着；但不再盖住锁屏，避免 Keyguard 不绘制的黑屏。
+        window.setGravity(Gravity.TOP or Gravity.START)
+        window.setLayout(1, 1)
         // 全透明、什么都不画
         setContentView(View(this))
         LockKeepOn.onActivityShown()
