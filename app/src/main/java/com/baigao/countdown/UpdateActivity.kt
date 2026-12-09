@@ -108,6 +108,23 @@ class UpdateActivity : Activity() {
         }
     }
 
+    /**
+     * v1.0.0.108：更新 / 下载 app 提示页也跟随「UI 界面常亮」开关。
+     * 本页是独立 Activity，此前没走 ScreenKeepOn，导致开关明明开着、提示框弹出来却照样熄屏
+     * （下载 6MB+ 的 APK 要一会儿，屏幕一黑体验很差）。这里和主界面一样在 onResume/onPause
+     * 应用 / 清除常亮 Flag，开关关闭时不干预、仍按系统熄屏时间。
+     */
+    override fun onResume() {
+        super.onResume()
+        ScreenKeepOn.apply(this)
+    }
+
+    override fun onPause() {
+        // 离开前台就清掉常亮 Flag，避免关掉开关后 Flag 残留在已暂停的窗口上
+        ScreenKeepOn.onPause(this)
+        super.onPause()
+    }
+
     /** 原地切成下载进度态：不另弹对话框，省得再被当成广告弹窗。 */
     private fun startDownload(info: UpdateManager.UpdateInfo) {
         downloadStarted = true
