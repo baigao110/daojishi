@@ -2686,17 +2686,23 @@ class MainActivity : Activity() {
             renderUpdateProgress()
         }
 
-        /** 点进度行切换「已下载 / 总量」与百分比两种实时显示。 */
+        /**
+         * v1.0.0.106：进度固定排在最前，始终同时显示「已下载 X / 总大小 Y（百分比）」。
+         * 旧版默认只给 X/Y、百分比要点击切换，切换后 X/Y 又没了；再叠加单行 ellipsize=end
+         * 被长长的状态文字挤掉，用户就「看不到进度」。现在两种模式都带 X/Y 和百分比，
+         * 进度在前、状态在后，配合两行显示，进度数字一定看得见。
+         */
         fun renderUpdateProgress() {
             if (!::updateTv.isInitialized) return
             val pct = if (lastTotal > 0L) ((lastDone * 100L) / lastTotal).coerceIn(0L, 100L) else 0L
-            val prefix = if (updateStatusText.isEmpty()) "" else "$updateStatusText · "
-            updateTv.text = if (updatePercent) {
-                "${prefix}更新素材 ${pct}% · 第${lastIndex}/${lastCount}段 · 点此切进度"
+            val mb = { v: Long -> String.format(Locale.CHINA, "%.1fMB", v / 1048576f) }
+            // 进度永远排最前：ellipsize=end 只截尾部，保证已下载/总量/百分比始终可见
+            val head = if (updatePercent) {
+                "${pct}%（${mb(lastDone)} / ${mb(lastTotal)}）· 第${lastIndex}/${lastCount}段"
             } else {
-                val mb = { v: Long -> String.format(Locale.CHINA, "%.1fMB", v / 1048576f) }
-                "${prefix}更新素材 ${mb(lastDone)} / ${mb(lastTotal)} · 第${lastIndex}/${lastCount}段 · 点此切百分比"
+                "已下载 ${mb(lastDone)} / 总 ${mb(lastTotal)}（${pct}%）· 第${lastIndex}/${lastCount}段"
             }
+            updateTv.text = if (updateStatusText.isEmpty()) head else "$head · $updateStatusText"
         }
 
         private var velX = 0f
