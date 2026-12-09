@@ -23,10 +23,14 @@ so you only need to glance at it to check how much time is left.
 
 ---
 
-## Current Version & Recent Updates (v1.0.0.105)
+## Current Version & Recent Updates (v1.0.0.106)
 
-> Latest version: **v1.0.0.105** (versionCode 240). Download the latest APK from
+> Latest version: **v1.0.0.106** (versionCode 241). Download the latest APK from
 > [Releases](https://github.com/baigao110/daojishi/releases/latest) and install directly.
+
+What changed in v1.0.0.106:
+
+- **Fixed "download progress not visible when tapping Go online"**: the progress row now always shows "downloaded X / total Y (percentage)" up front, all at once — no tapping needed to reveal the percentage. The progress text spans two lines with the status message moved after it, so a long status line can no longer push the numbers off screen.
 
 What changed in v1.0.0.105:
 
