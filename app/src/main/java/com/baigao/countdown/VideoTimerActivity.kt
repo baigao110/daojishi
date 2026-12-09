@@ -42,11 +42,21 @@ object VideoFileLock {
 object TimerVideoClips {
     data class Clip(
         val title: String,
-        val asset: String,          // assets/timer_videos/ 下的文件名
-        val url: String             // v1.0.0.88：联网更新素材用的网络直链
+        val asset: String,          // filesDir/timer_videos/ 下的文件名
+        val url: String,            // 联网下载完整段的直链
+        /** 素材时长（分钟），只用于估算素材池总时长与下载进度分母。 */
+        val minutes: Long = 0L,
+        /** 预估大小（MB），只用于下载进度分母，完成时按 GET 实际长度修正。 */
+        val megabytes: Long = 0L,
+        /** true = 完整整段（联网下载）；false = APK 内置 40 秒片段（离线兜底）。 */
+        val full: Boolean = false
     )
 
-    val CLIPS = listOf(
+    /**
+     * APK 内置 4 段约 40 秒的片段，只在手机里一段完整素材都没有时兜底。
+     * v1.0.0.105 起：只要下载过任何完整段，播放池就只用完整段，不再混进这些选段。
+     */
+    val BUILTIN = listOf(
         Clip("相声《要条件》", "yaotiaojian.mp4",
             "https://vd2.bdstatic.com/mda-kgah4byryi8gsqk8/v1-cae/mda-kgah4byryi8gsqk8.mp4"),
         Clip("相声《我的儿子》", "woerdeerzi.mp4",
@@ -55,6 +65,94 @@ object TimerVideoClips {
             "https://vd2.bdstatic.com/mda-jdqwqnk1xxszhw8c/mda-jdqwqnk1xxszhw8c.mp4"),
         Clip("相声《两个弄潮儿》", "nongchaoer.mp4",
             "https://vd3.bdstatic.com/mda-mkqdhm17rs7198m6/hd/cae_h264/1637859905115117938/mda-mkqdhm17rs7198m6.mp4")
+    )
+
+    /**
+     * v1.0.0.105：完整相声 / 小品素材池，39 段累计约 12 小时。
+     * 前 4 段沿用 v1.0.0.89 采集的真实语音时间轴（full_*.mp4），有逐字中文字幕；
+     * 其余 35 段是完整整段（9～129 分钟），没有语音时间轴，播放时不显示字幕，
+     * 绝不能套用内置 40 秒那套时间轴。
+     * 下载是按段增量的：已有完整段直接跳过，失败的那段下次点「联网」接着下。
+     */
+    val FULL = listOf(
+        Clip("相声《要条件》", "full_yaotiaojian.mp4",
+            "https://vd2.bdstatic.com/mda-kgah4byryi8gsqk8/v1-cae/mda-kgah4byryi8gsqk8.mp4", 3L, 8L, true),
+        Clip("相声《我的儿子》", "full_woerdeerzi.mp4",
+            "https://vdse.bdstatic.com//f27179e048a85dd2f00d16f6a13ac370.mp4", 4L, 12L, true),
+        Clip("小品《狗不理包子》", "full_goubuli.mp4",
+            "https://vd2.bdstatic.com/mda-jdqwqnk1xxszhw8c/mda-jdqwqnk1xxszhw8c.mp4", 4L, 12L, true),
+        Clip("相声《两个弄潮儿》", "full_nongchaoer.mp4",
+            "https://vd3.bdstatic.com/mda-mkqdhm17rs7198m6/hd/cae_h264/1637859905115117938/mda-mkqdhm17rs7198m6.mp4", 5L, 25L, true),
+        Clip("小品《非诚来扰》", "full_01.mp4",
+            "https://vd3.bdstatic.com/mda-jk4sx2ggq7u355d6/hd/mda-jk4sx2ggq7u355d6.mp4", 32L, 163L, true),
+        Clip("小品《幸福密码》", "full_02.mp4",
+            "https://vd3.bdstatic.com/mda-kj9ispnax8gpirkf/hd/mda-kj9ispnax8gpirkf.mp4", 11L, 68L, true),
+        Clip("小品《狭路相逢》", "full_03.mp4",
+            "https://vd3.bdstatic.com/mda-kanfj7h320ueqgkg/v1-cae/hd/mda-kanfj7h320ueqgkg.mp4", 13L, 50L, true),
+        Clip("小品《最佳酒友》", "full_04.mp4",
+            "https://vd3.bdstatic.com/mda-jheqyidz841gwxpy/hd/mda-jheqyidz841gwxpy.mp4", 9L, 65L, true),
+        Clip("小品《整容归来》", "full_05.mp4",
+            "https://vd3.bdstatic.com/mda-ji1xe9cmasuh0722/hd/mda-ji1xe9cmasuh0722.mp4", 9L, 70L, true),
+        Clip("小品《老王卖瓜》", "full_06.mp4",
+            "https://vd3.bdstatic.com/mda-jkrk9bk95f9utr9r/hd/mda-jkrk9bk95f9utr9r.mp4", 16L, 113L, true),
+        Clip("小品《策划》", "full_07.mp4",
+            "https://vd3.bdstatic.com/mda-ki60ag5ub193axs9/hd/mda-ki60ag5ub193axs9.mp4?pd=19&vt=1&playlist=%5B%22sc%22%2C%22hd%22%5D", 16L, 95L, true),
+        Clip("小品《昨天今天明天》", "full_08.mp4",
+            "https://vd3.bdstatic.com/mda-ia4xz7n2s4hxbhby/logo/hd/mda-ia4xz7n2s4hxbhby.mp4?pd=19&vt=1&playlist=%5B%22hd%22%2C%22sc%22%5D", 12L, 66L, true),
+        Clip("小品《捐助》", "full_09.mp4",
+            "https://vd3.bdstatic.com/mda-jaqz8g17b9cvryks/hd/mda-jaqz8g17b9cvryks.mp4?pd=19&vt=1", 21L, 80L, true),
+        Clip("小品《捐助后传》", "full_10.mp4",
+            "https://vd3.bdstatic.com/mda-kbsrpz9zmbbvznjw/hd/mda-kbsrpz9zmbbvznjw.mp4?pd=19&vt=1&playlist=%5B%22hd%22%2C%22sc%22%5D", 14L, 49L, true),
+        Clip("小品《中奖了》", "full_11.mp4",
+            "https://vd3.bdstatic.com/mda-kmkh9zy2b3gnx4bq/mda-kmkh9zy2b3gnx4bq.mp4?pd=19&vt=1", 20L, 48L, true),
+        Clip("小品《功夫》", "full_12.mp4",
+            "https://vd3.bdstatic.com/mda-mjn3rmcivntas8ez/hd/cae_h264_nowatermark/1635016788091110865/mda-mjn3rmcivntas8ez.mp4?pd=19&vt=1", 16L, 60L, true),
+        Clip("小品《相亲2》", "full_13.mp4",
+            "https://vd3.bdstatic.com/mda-kipkytij74rnn9k3/hd/mda-kipkytij74rnn9k3.mp4?pd=19&vt=1&playlist=%5B%22sc%22%2C%22hd%22%5D", 23L, 101L, true),
+        Clip("小品《火炬手》", "full_14.mp4",
+            "https://vd3.bdstatic.com/mda-jar0302925j1nwep/hd/mda-jar0302925j1nwep.mp4?pd=19&vt=1&playlist=%5B%22hd%22%5D", 21L, 84L, true),
+        Clip("小品《生日快乐》", "full_15.mp4",
+            "https://vd3.bdstatic.com/mda-mkskgzkzsgvgcntm/540p/h264_cae/1638023743815756700/mda-mkskgzkzsgvgcntm.mp4?pd=19&vt=1", 129L, 483L, true),
+        Clip("小品《狭路相逢》", "full_16.mp4",
+            "https://vd3.bdstatic.com/mda-kd0mku18u3rui7gz/v1-cae/hd/mda-kd0mku18u3rui7gz.mp4?pd=19&vt=1&playlist=%5B%22hd%22%2C%22sc%22%5D", 13L, 47L, true),
+        Clip("小品《同桌的你》", "full_17.mp4",
+            "https://vd3.bdstatic.com/mda-kkfwqyn6sc4r5579/mda-kkfwqyn6sc4r5579.mp4?pd=19&vt=1", 22L, 50L, true),
+        Clip("小品《小九老乐》", "full_18.mp4",
+            "https://vd3.bdstatic.com/mda-maqs355itqp221rx/v2-hknm/hd/mda-maqs355itqp221rx.mp4?pd=19&vt=1", 10L, 34L, true),
+        Clip("相声《戏曲漫谈》", "full_19.mp4",
+            "https://vd3.bdstatic.com/mda-kihjn2cq7103ivig/v1-cae/hd/mda-kihjn2cq7103ivig.mp4", 17L, 97L, true),
+        Clip("小品《超级大明星》", "full_20.mp4",
+            "https://vd3.bdstatic.com/mda-ji3f9bxs1cxwmui7/hd/mda-ji3f9bxs1cxwmui7.mp4?pd=19&vt=1&playlist=%5B%22hd%22%5D", 17L, 85L, true),
+        Clip("小品《同学会》", "full_21.mp4",
+            "https://vd3.bdstatic.com/mda-ph4fwpc174w60zvg/360p/h264/1691234295970938202/mda-ph4fwpc174w60zvg.mp4", 14L, 40L, true),
+        Clip("小品《开往春天的幸福》", "full_22.mp4",
+            "https://vd4.bdstatic.com/mda-ph4ed0f1mg21dbra/720p/h264/1691230284848984877/mda-ph4ed0f1mg21dbra.mp4", 18L, 159L, true),
+        Clip("小品《你摊上事了》", "full_23.mp4",
+            "https://vd2.bdstatic.com/mda-ph7encbycui2jsz1/360p/h264/1691490426342582737/mda-ph7encbycui2jsz1.mp4", 15L, 50L, true),
+        Clip("小品《演戏给你看》", "full_24.mp4",
+            "https://vd2.bdstatic.com/mda-ph4ef5pq5eb7q700/360p/h264/1691230544278970198/mda-ph4ef5pq5eb7q700.mp4", 15L, 46L, true),
+        Clip("小品《马路情歌》", "full_25.mp4",
+            "https://txmov2.a.kwimgs.com/upic/2021/10/12/05/BMjAyMTEwMTIwNTU5MjdfNjEzNzE5MDE2XzU4OTAxNDk3MDc3XzJfMw==_b_B1984a86479a59d8fe57a356f72d595ec.mp4", 12L, 124L, true),
+        Clip("小品《相亲1》", "full_26.mp4",
+            "https://vd3.bdstatic.com/mda-ki5quadqsdi1tk9e/mda-ki5quadqsdi1tk9e.mp4", 26L, 68L, true),
+        Clip("小品《不差钱》", "full_27.mp4",
+            "https://vdse.bdstatic.com//769f31778a85f33825c44a9b0c70ac37.mp4", 23L, 79L, true),
+        Clip("小品《就差钱》", "full_28.mp4",
+            "https://vdse.bdstatic.com//812d49e751aa31530ec39debfe54a359.mp4", 22L, 48L, true),
+        Clip("相声《小崔说事儿》", "full_29.mp4",
+            "https://vdse.bdstatic.com//0881642336164cb448c0d8addd2d22a6.mp4", 19L, 42L, true),
+        Clip("相声《小崔说事》", "full_30.mp4",
+            "https://vdse.bdstatic.com//2f54cd59170279f94c5b354179bda8c0.mp4", 17L, 30L, true),
+        Clip("相声《礼仪漫谈》", "full_31.mp4",
+            "https://vd3.bdstatic.com/mda-ph4fhjeba5u11w7x/720p/h264/1691233166920479250/mda-ph4fhjeba5u11w7x.mp4", 16L, 93L, true),
+        Clip("小品《阳仔演笑会》", "full_32.mp4",
+            "https://vdse.bdstatic.com//cf06ee490cf69657ab9f333e067b348e.mp4", 15L, 32L, true),
+        Clip("小品《新虎口遐想》", "full_33.mp4",
+            "https://vd4.bdstatic.com/mda-jarfmdf8su7sckk3/hd/mda-jarfmdf8su7sckk3.mp4", 11L, 47L, true),
+        Clip("相声《冯巩相声》", "full_34.mp4",
+            "https://vdse.bdstatic.com//65873c285f222c4cfeecf527f3e84259.mp4", 12L, 32L, true),
+        Clip("相声《牛群冯巩领导冒号》", "full_35.mp4",
+            "https://vdse.bdstatic.com//123b1e01f5128d0e71b4f392ec1a971c.mp4", 9L, 77L, true)
     )
 }
 
@@ -88,6 +186,8 @@ object VideoLibraryUpdater {
     private const val KEY_TOTAL = "update_total"
     private const val KEY_INDEX = "update_index"
     private const val KEY_COUNT = "update_count"
+    /** v1.0.0.105：每段完整素材下载并校验通过后的就绪标记，避免每次播放都扫 MP4 box。 */
+    private const val KEY_FULL_READY = "full_ready_"
 
     data class UpdateSnapshot(
         val running: Boolean, val status: String, val done: Long,
@@ -103,8 +203,26 @@ object VideoLibraryUpdater {
             done = p.getLong(KEY_DONE, 0L),
             total = p.getLong(KEY_TOTAL, 0L),
             index = p.getInt(KEY_INDEX, 0),
-            count = p.getInt(KEY_COUNT, TimerVideoClips.CLIPS.size)
+            count = p.getInt(KEY_COUNT, TimerVideoClips.FULL.size)
         )
+    }
+
+    /** 某段完整素材是否已经下载并校验完成。 */
+    fun isReady(ctx: Context, asset: String): Boolean {
+        val f = File(ctx.filesDir, "timer_videos/$asset")
+        if (!f.exists() || f.length() < COMPLETE_MIN_SIZE) return false
+        return isReadyMarked(ctx, asset) || looksLikeCompleteMp4(f)
+    }
+
+    private fun isReadyMarked(ctx: Context, asset: String): Boolean =
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_FULL_READY + asset, false)
+
+    private fun markReady(ctx: Context, asset: String) {
+        try {
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putBoolean(KEY_FULL_READY + asset, true).apply()
+        } catch (_: Throwable) {}
     }
 
     private fun saveSnapshot(ctx: Context, s: UpdateSnapshot) {
@@ -157,7 +275,8 @@ object VideoLibraryUpdater {
 
         // v1.0.0.103：自愈过程同样持锁，避免和正在进行的更新换名互相踩踏
         VideoFileLock.with {
-        for (clip in TimerVideoClips.CLIPS) {
+        // v1.0.0.105：内置片段仍沿用 v1.0.0.102 的整体事务回滚（老用户升级路径）
+        for (clip in TimerVideoClips.BUILTIN) {
             val target = File(dir, clip.asset)
             val bak = File(dir, clip.asset + ".bak")
             if (bak.exists()) {
@@ -188,12 +307,39 @@ object VideoLibraryUpdater {
                 }
             }
         }
+        // v1.0.0.105：完整段是逐段原子换名，这里只做单段自愈，绝不整池回滚——
+        // 否则一次中断会把已经下好的几十段一起退回去。
+        for (clip in TimerVideoClips.FULL) {
+            val target = File(dir, clip.asset)
+            val bak = File(dir, clip.asset + ".bak")
+            val targetOk = target.exists() && target.length() >= COMPLETE_MIN_SIZE
+            if (bak.exists()) {
+                if (targetOk) {
+                    try { bak.delete() } catch (_: Throwable) {}
+                } else {
+                    val restored = try {
+                        if (target.exists()) target.delete()
+                        bak.renameTo(target)
+                    } catch (_: Throwable) {
+                        false
+                    }
+                    if (restored) try { bak.delete() } catch (_: Throwable) {}
+                }
+            }
+            if (!targetOk && !bak.exists()) {
+                // 文件没了就把就绪标记清掉，避免播放池拿到一个不存在的路径
+                try {
+                    ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                        .remove(KEY_FULL_READY + clip.asset).apply()
+                } catch (_: Throwable) {}
+            }
+        }
         if (inTransaction && tx != null) {
             // 字幕映射也要跟着事务一起回滚：完整版素材配 40 秒内置时间轴就是「只有片段」的观感
             try {
                 val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 prefs.edit().apply {
-                    for (clip in TimerVideoClips.CLIPS) {
+                    for (clip in TimerVideoClips.BUILTIN) {
                         val old = tx.optString(clip.asset, "")
                         if (old.isEmpty()) remove("subtitle_${clip.asset}")
                         else putString("subtitle_${clip.asset}", old)
@@ -313,12 +459,16 @@ object VideoLibraryUpdater {
         }
     }
 
-    /** done / total 是累计字节数，index / count 是当前第几段 / 共几段。回调已切回主线程。 */
+    /**
+     * v1.0.0.105：39 段完整相声 / 小品（约 12 小时）逐段增量下载。
+     * 旧版必须 4 段全成功才整体换名，放到近 3GB 的完整素材上就永远「下不完」；
+     * 现在已完整的段直接跳过，每段独立校验 + 原子换名，失败只影响这一段，
+     * 下次点「联网」接着下。下载的段只落在 filesDir/timer_videos，不碰 APK 内置片段。
+     */
     fun update(
         ctx: Context,
         onProgress: (done: Long, total: Long, index: Int, count: Int) -> Unit,
         onDone: (ok: Boolean, message: String) -> Unit,
-        /** v1.0.0.102：阶段状态（连接中 / 校验中 / 换名中…），让进度行永远有话说。 */
         onStatus: (String) -> Unit = { _ -> }
     ) {
         if (!busy.compareAndSet(false, true)) {
@@ -327,10 +477,9 @@ object VideoLibraryUpdater {
         }
         // 只留应用上下文：更新期间页面退出 / 旋转都不会持有 Activity，也不会内存泄漏
         val app = ctx.applicationContext
-        // v1.0.0.103：阶段状态落盘。列表一重建就能从快照恢复，进度行不会再"中途消失"。
-        var snap = UpdateSnapshot(
-            true, "正在连接素材服务器…", 0L, 0L, 0, TimerVideoClips.CLIPS.size
-        )
+        val clips = TimerVideoClips.FULL
+        // v1.0.0.103：阶段状态与进度落盘。列表一重建就能从快照恢复，进度行不会再「中途消失」。
+        var snap = UpdateSnapshot(true, "正在连接素材服务器…", 0L, 0L, 0, clips.size)
         saveSnapshot(app, snap)
         fun status(s: String) {
             snap = snap.copy(status = s)
@@ -339,183 +488,153 @@ object VideoLibraryUpdater {
         }
         Thread {
             var resultOk = false
-            var resultMsg = "更新未完成，已保留原来的完整素材，请重试"
-            val clips = TimerVideoClips.CLIPS
+            var resultMsg = "更新未完成，已下载的完整素材会保留，请重试"
             val dir = File(app.filesDir, "timer_videos")
-            val temps = arrayOfNulls<File>(clips.size)
-            val swapped = BooleanArray(clips.size)
-            // v1.0.0.99：更新前快照字幕映射。失败时精确恢复到更新前的状态，
-            // 而不是一律删光——原逻辑把已是完整版的映射也清掉，导致完整素材配 40 秒内置字幕，
-            // 观感就是「更新完只有片段」。
-            val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            val mapSnapshot = clips.associateWith { clip -> prefs.getString("subtitle_${clip.asset}", null) }
             try {
                 if (!dir.exists() && !dir.mkdirs()) throw IOException("无法创建视频目录")
-                // v1.0.0.102：先落盘事务记录。进程在换名中途被杀时，下次启动 cleanup 会
-                // 按这份快照把四段素材和字幕映射一起回滚，绝不留混合状态。
-                writeTx(dir, mapSnapshot)
-                status("正在连接素材服务器…")
-                // v1.0.0.100：这里不再调 cleanup——busy 已置位，cleanup 会直接跳过；
-                // 启动自愈由播放页 onCreate 的 cleanup 负责，本轮的 .bak/.new 由 finally 清理。
-                // 每次更新把几条直链重新洗牌后落到固定文件名，素材组合会跟着变
-                val urls = clips.map { it.url }.shuffled()
-                // v1.0.0.103：彻底去掉 HEAD 预探测。
-                // 真机运营商拦 HEAD 时，4 段各卡 6 秒 = 24 秒进度条纹丝不动，
-                // 这正是「看不到更新进度」和「中途自动退出更新状态」的直接来源。
-                // 完整性现在由 GET 自身长度 + MP4 box 链共同判定，不再需要 HEAD；
-                // 总量先用每段 12MB 的估值，下载中按 GET 声明长度逐步修正。
-                val sizes = LongArray(clips.size) { -1L }
-                var total = 12L * 1024 * 1024 * clips.size.toLong()
-                var done = 0L
-                var lastReport = 0L
-                // 进度也在后台节流，避免 64KB 一次回调把主线程队列塞满
-                fun report(index: Int, force: Boolean) {
-                    val now = System.currentTimeMillis()
-                    if (force || now - lastReport >= 80L) {
-                        lastReport = now
-                        val d = done
-                        val t = total
-                        snap = snap.copy(done = d, total = t, index = index)
-                        saveSnapshot(app, snap)
-                        main.post { onProgress(d, t, index, clips.size) }
+                // 已就绪的直接跳过；总量只算还缺的那些，中断后再次点击不会重复下载
+                val pending = mutableListOf<TimerVideoClips.Clip>()
+                var ready = 0
+                var readyMinutes = 0L
+                for (c in clips) {
+                    if (isReady(app, c.asset)) {
+                        ready++
+                        readyMinutes += c.minutes
+                    } else {
+                        pending.add(c)
                     }
                 }
-                var allComplete = true
-                for (i in clips.indices) {
-                    status("正在下载第 ${i + 1}/${clips.size} 段…")
-                    val tmp = File(dir, clips[i].asset + ".download")
-                    temps[i] = tmp
-                    val before = done
-                    var ok = false
-                    // 弱网 / CDN 抖动常见，每段最多试两次；只按字节长度判定，不调用系统解码器
-                    for (attempt in 0..1) {
-                        done = before
-                        if (tmp.exists()) tmp.delete()
-                        try {
-                            // v1.0.0.102：连接 / 读取超时收紧到 12s / 20s，
-                            // 最长一轮约 4 分钟而不是 7 分钟，且每段都有阶段状态可见。
-                            val conn = URL(urls[i]).openConnection() as HttpURLConnection
-                            conn.connectTimeout = 12000
-                            conn.readTimeout = 20000
-                            conn.setRequestProperty("User-Agent", "Mozilla/5.0")
-                            // v1.0.0.99：优先用 GET 自身声明的长度做完整性校验。
-                            // 真实下载 CDN 必带 Content-Length 且与实下字节一致；中途断流时 size 会偏小，
-                            // 一眼就能判出来。不再依赖可能被真机网络拦截的 HEAD。
-                            val getLen = try { conn.contentLength.toLong() } catch (_: Throwable) { -1L }
-                            conn.inputStream.use { input ->
-                                FileOutputStream(tmp).use { out ->
-                                    val buf = ByteArray(128 * 1024)
-                                    while (true) {
-                                        val n = input.read(buf)
-                                        if (n < 0) break
-                                        out.write(buf, 0, n)
-                                        done += n
-                                        report(i + 1, false)
+                if (pending.isEmpty()) {
+                    status("完整素材已全部就绪")
+                    resultOk = true
+                    resultMsg = "39 段完整素材已就绪（约 12 小时），可直接播放"
+                } else {
+                    // 洗牌让每次续下从不同段落开始；总量先用预估大小，拿到 GET 长度后逐段修正
+                    val order = pending.shuffled()
+                    var total = order.sumOf { it.megabytes * 1024L * 1024L }
+                    var done = 0L
+                    var lastReport = 0L
+                    fun report(index: Int, force: Boolean) {
+                        val now = System.currentTimeMillis()
+                        if (force || now - lastReport >= 80L) {
+                            lastReport = now
+                            val d = done
+                            val t = if (total < done) done else total
+                            snap = snap.copy(done = d, total = t, index = index, count = clips.size)
+                            saveSnapshot(app, snap)
+                            main.post { onProgress(d, t, index, clips.size) }
+                        }
+                    }
+                    var okCount = 0
+                    var failCount = 0
+                    for ((idx, clip) in order.withIndex()) {
+                        status("正在下载第 ${idx + 1}/${order.size} 段：${clip.title}（已就绪 ${ready + okCount}/${clips.size}）")
+                        val target = File(dir, clip.asset)
+                        val tmp = File(dir, clip.asset + ".download")
+                        val need = clip.megabytes * 1024L * 1024L
+                        if (dir.usableSpace < need + 64L * 1024 * 1024) {
+                            failCount++
+                            status("存储空间不足，已跳过《${clip.title}》")
+                            report(idx + 1, true)
+                            continue
+                        }
+                        var ok = false
+                        // 弱网 / CDN 抖动常见，每段最多试两次；纯字节校验，不调用系统解码器
+                        for (attempt in 0..1) {
+                            val before = done
+                            done = before
+                            try {
+                                if (tmp.exists()) tmp.delete()
+                                val conn = URL(clip.url).openConnection() as HttpURLConnection
+                                conn.connectTimeout = 12000
+                                conn.readTimeout = 20000
+                                conn.setRequestProperty("User-Agent", "Mozilla/5.0")
+                                // 不再做 HEAD 预探测：运营商拦 HEAD 会白等十几秒且看不到进度
+                                val getLen = try { conn.contentLength.toLong() } catch (_: Throwable) { -1L }
+                                conn.inputStream.use { input ->
+                                    FileOutputStream(tmp).use { out ->
+                                        val buf = ByteArray(128 * 1024)
+                                        while (true) {
+                                            val n = input.read(buf)
+                                            if (n < 0) break
+                                            out.write(buf, 0, n)
+                                            done += n
+                                            report(idx + 1, false)
+                                        }
                                     }
                                 }
+                                conn.disconnect()
+                                val size = tmp.length()
+                                val lenOk = getLen > 0 && size >= COMPLETE_MIN_SIZE &&
+                                        kotlin.math.abs(size - getLen) <= 4096L
+                                ok = lenOk || looksLikeCompleteMp4(tmp)
+                                if (ok) {
+                                    // 用 GET 实际长度替换估值，进度分母越刷越准
+                                    total = total - need + (if (getLen > 0) getLen else size)
+                                    if (total < done) total = done
+                                }
+                            } catch (_: Throwable) {
+                                done = before
+                                ok = false
                             }
-                            conn.disconnect()
-                            val size = tmp.length()
-                            // v1.0.0.99：放行依据改为「GET 自身声明长度」，HEAD 只作备用。
-                            // 优先顺序：GET 长度 > HEAD 长度。两者都拿不到时才用 >=6MB 兜底
-                            // （内置 40 秒片段约 1.3MB，四条完整素材 8~26MB，6MB 足以区分）。
-                            // 只要拿到长度，就要求实下字节与它一致（4KB 容差），半截一律挡掉。
-                            val want = if (getLen > 0) getLen else sizes[i]
-                            // v1.0.0.100：长度校验与 MP4 结构校验两条路，任一通过即放行。
-                            // 长度对不上（真机代理改写响应头 / 分块）时，只要文件 >=4MB 且
-                            // 头是 ftyp、尾部有 moov（真完整 MP4 的特征），照样算完整——
-                            // 这样「无法联网更新」不再被响应头问题卡死，半截文件仍被结构校验挡掉。
-                            val lenOk = want > 0 && size >= COMPLETE_MIN_SIZE &&
-                                    kotlin.math.abs(size - want) <= 4096L
-                            ok = lenOk || looksLikeCompleteMp4(tmp)
-                            // 拿到 GET 声明长度就把这一段的总量估值换成实测值，百分比越刷越准
-                            if (ok && getLen > 0) {
-                                total = total - 12L * 1024 * 1024 + getLen
-                                if (total < done) total = done
+                            if (ok) break
+                        }
+                        if (!ok) {
+                            try { if (tmp.exists()) tmp.delete() } catch (_: Throwable) {}
+                            failCount++
+                            status("第 ${idx + 1}/${order.size} 段下载失败，已跳过《${clip.title}》")
+                            report(idx + 1, true)
+                            continue
+                        }
+                        // 单段原子换名：备份旧文件 → 临时文件改名就位，全程持文件锁
+                        var backedUp = false
+                        try {
+                            VideoFileLock.with {
+                                val bak = File(dir, clip.asset + ".bak")
+                                val next = File(dir, clip.asset + ".new")
+                                if (bak.exists()) bak.delete()
+                                if (target.exists()) {
+                                    if (!target.renameTo(bak)) throw IOException("备份旧素材失败")
+                                    backedUp = true
+                                }
+                                if (!tmp.renameTo(next)) throw IOException("准备新素材失败")
+                                if (!next.renameTo(target)) throw IOException("替换素材失败")
                             }
+                            backedUp = false
+                            markReady(app, clip.asset)
+                            // 前 4 段有真实语音时间轴，映射写进去后逐字字幕才对得上
+                            TimerVideoSubtitles.rememberAsset(app, clip.asset, clip.url)
+                            okCount++
+                            readyMinutes += clip.minutes
+                            status("《${clip.title}》已就绪（${ready + okCount}/${clips.size} 段，约 %.1f 小时）"
+                                .format(readyMinutes / 60f))
                         } catch (_: Throwable) {
-                            ok = false
+                            // 换名中断：把 .bak 换回来，绝不留下半截正式文件
+                            VideoFileLock.with {
+                                val bak = File(dir, clip.asset + ".bak")
+                                if (backedUp && bak.exists()) {
+                                    if (target.exists()) target.delete()
+                                    bak.renameTo(target)
+                                }
+                            }
+                            try { if (tmp.exists()) tmp.delete() } catch (_: Throwable) {}
+                            failCount++
+                            status("《${clip.title}》替换失败，原有素材已保留")
                         }
-                        if (ok) break
+                        report(idx + 1, true)
                     }
-                    if (!ok) allComplete = false
-                    report(i + 1, true)
-                    status(if (ok) "第 ${i + 1}/${clips.size} 段下载完成，正在校验…"
-                           else "第 ${i + 1}/${clips.size} 段下载失败，正在重试…")
-                    if (!allComplete) break
-                }
-                if (allComplete && temps.all { it != null && it.exists() }) {
-                    status("四段素材齐全，正在替换…")
-                    // 原子换名：旧文件先退到 .bak，新文件再改名就位；
-                    // 不用 copyTo，进程被杀也不会把正式文件写成半截。
-                    // v1.0.0.103：换名全过程持文件锁，播放页的 setVideoPath / assets 复制
-                    // 绝不会撞上这段窗口，消除「正在准备视频…」和退出时的 native 崩溃竞态。
-                    VideoFileLock.with {
-                        for (i in clips.indices) {
-                            val target = File(dir, clips[i].asset)
-                            val bak = File(dir, clips[i].asset + ".bak")
-                            val next = File(dir, clips[i].asset + ".new")
-                            if (bak.exists()) bak.delete()
-                            if (target.exists() && !target.renameTo(bak)) throw IOException("备份旧素材失败")
-                            if (!temps[i]!!.renameTo(next)) throw IOException("准备新素材失败")
-                            if (!next.renameTo(target)) throw IOException("替换素材失败")
-                            swapped[i] = true
-                        }
+                    resultOk = failCount == 0
+                    val hours = (readyMinutes / 60f)
+                    resultMsg = if (failCount == 0) {
+                        "完整素材已就绪 ${ready + okCount}/${clips.size} 段（约 %.1f 小时）".format(hours)
+                    } else {
+                        "已就绪 ${ready + okCount}/${clips.size} 段，$failCount 段失败，下次点联网接着下"
                     }
-                    // 全部换完才改字幕映射，视频和字幕不会错位
-                    for (i in clips.indices) {
-                        TimerVideoSubtitles.rememberAsset(app, clips[i].asset, urls[i])
-                    }
-                    prefs.edit().putLong("updated_at", System.currentTimeMillis()).apply()
-                    // v1.0.0.102：顺序很关键——先撤事务记录，再删 .bak。
-                    // 反过来杀在两步之间：新文件已就位、.bak 已删，但残留的事务记录会让
-                    // 下次 cleanup 把字幕映射回滚成旧的，又是「只有片段」的观感。
-                    try { File(dir, MARKER).delete() } catch (_: Throwable) {}
-                    for (clip in clips) {
-                        try { File(dir, clip.asset + ".bak").delete() } catch (_: Throwable) {}
-                    }
-                    status("更新完成")
-                    resultOk = true
-                    resultMsg = "视频素材已更新为完整版，下次点开就是新素材"
+                    status(if (resultOk) "更新完成" else "更新完成，$failCount 段待重试")
                 }
             } catch (_: Throwable) {
-                resultMsg = "更新失败，已保留原来的完整素材，请重试"
+                resultMsg = "更新未完成，已下载的完整素材会保留，请重试"
             } finally {
-                // v1.0.0.99：失败时把字幕映射恢复到更新前的快照。
-                // 只有真正换过名（swapped）才可能动过映射；没换名就一个字节都不碰，
-                // 更不能把完整版已有的映射删成 40 秒内置那套。
-                if (!resultOk && swapped.any { it }) {
-                    prefs.edit().apply {
-                        for (clip in clips) {
-                            val old = mapSnapshot[clip]
-                            if (old == null) remove("subtitle_${clip.asset}")
-                            else putString("subtitle_${clip.asset}", old)
-                        }
-                    }.apply()
-                }
-                for (i in clips.indices) {
-                    val target = File(dir, clips[i].asset)
-                    val bak = File(dir, clips[i].asset + ".bak")
-                    if (swapped[i]) {
-                        val restored = try {
-                            if (target.exists()) target.delete()
-                            bak.exists() && bak.renameTo(target)
-                        } catch (_: Throwable) {
-                            false
-                        }
-                        // 只有换回成功才删备份；换回失败就留着 .bak 让下次 cleanup 接着自愈
-                        if (restored) {
-                            try { bak.delete() } catch (_: Throwable) {}
-                        }
-                    }
-                    temps[i]?.let { if (it.exists()) it.delete() }
-                    File(dir, clips[i].asset + ".new").let { if (it.exists()) it.delete() }
-                }
-                // 失败也要撤事务记录：文件与映射都已恢复，不能让下次启动再回滚一遍
-                if (!resultOk) {
-                    try { File(dir, MARKER).delete() } catch (_: Throwable) {}
-                    status("更新未完成，已保留原素材")
-                }
                 busy.set(false)
                 saveSnapshot(app, snap.copy(running = false, status = ""))
             }
@@ -530,18 +649,21 @@ object VideoLibraryUpdater {
 /**
  * 计时器卡片的「视频」按钮打开这一页：随机相声 / 小品播到**计时器结束**为止（v1.0.0.89）。
  *
- * 无加载的关键：视频随 APK 一起装到手机里，点开只是把几 MB 的文件从 assets 复制到私有目录
- * （纯本地 I/O，毫秒级），随后 VideoView 播的就是本地文件，全程不碰网络。
- * 素材池按连续 24 小时组织，一段放完随机接下一段，满一轮重新打乱；计时器超过 24 小时继续循环到点。
- * 卡片上的「联网」按钮可以从网络重新更新素材（见 VideoLibraryUpdater），更新完仍走本地播放。
- * 字幕：每段视频从真实语音识别出的时间轴逐字高亮，字幕与口型对齐，视频自带字幕时作补充。
+ * 无加载的关键：素材下载一次后就落在应用私有目录，播放全程只读本地文件，不碰网络。
+ * v1.0.0.105：素材池扩到 39 段完整相声 / 小品（约 12 小时），按 12 小时一轮随机组织，
+ * 一段放完接下一段，满一轮重新打乱；下载过的完整段之外不会混入 40 秒选段。
+ * 卡片上的「联网」按钮逐段增量下载完整素材（见 VideoLibraryUpdater），已下好的自动跳过。
+ * 字幕：前 4 段有真实语音识别出的时间轴，逐字高亮与口型对齐；其余完整段没有时间轴，
+ * 播放时不显示字幕，绝不套用内置片段的时间轴。
  * 左上角 100ms 刷新「已播 / 总时长」，快退 / 暂停 / 快进 / 倍速在底部控制条。
  */
 class VideoTimerActivity : Activity() {
 
     companion object {
-        /** v1.0.0.89：素材池按 24 小时一轮循环；播放结束时刻仍以计时器剩余时间为准。 */
-        const val MATERIAL_CYCLE_MS = 24L * 60L * 60L * 1000L
+        /** v1.0.0.105：素材池按 12 小时一轮循环；播放结束时刻仍以计时器剩余时间为准。 */
+        const val MATERIAL_CYCLE_MS = 12L * 60L * 60L * 1000L
+        /** 超 24 小时才换成「年月日时分秒」，与素材池长度无关，避免 12 小时显示格式回退。 */
+        private const val YMD_THRESHOLD_MS = 24L * 60L * 60L * 1000L
         const val EXTRA_END_AT = "video_timer_end_at"
         const val EXTRA_TITLE = "video_timer_title"
         const val EXTRA_ID = "video_timer_id"
@@ -651,8 +773,8 @@ class VideoTimerActivity : Activity() {
         val st = if (resuming) savedState(this, timerId) else null
         resumeUrl = st?.optString("url")
         resumePos = st?.optInt("pos", 0) ?: 0
-        // v1.0.0.89：播放到计时器结束时刻为止；24 小时只是素材循环池的编排长度。
-        // 优先用计时器的结束时刻，旧版续播记录里的固定 24 小时会话只作兜底。
+        // v1.0.0.105：播放到计时器结束时刻为止；12 小时只是素材循环池的编排长度。
+        // 优先用计时器的结束时刻，旧版续播记录里的固定会话只作兜底。
         val timerEnd = intent.getLongExtra(EXTRA_END_AT, 0L)
         val savedEnd = st?.optLong("videoEndAt", 0L) ?: 0L
         endAt = when {
@@ -661,7 +783,7 @@ class VideoTimerActivity : Activity() {
             else -> now + MATERIAL_CYCLE_MS
         }
         totalMillis = endAt - now
-        useYmd = totalMillis > MATERIAL_CYCLE_MS
+        useYmd = totalMillis > YMD_THRESHOLD_MS
 
         setContentView(R.layout.activity_video_timer)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -854,43 +976,50 @@ class VideoTimerActivity : Activity() {
             // 若此时正卡在 queue.put()，抛出的 InterruptedException 属于未捕获异常，
             // Android 对任何线程的未捕获异常都会杀进程——「退出视频 APP 闪退」就是这条路径。
             try {
-                // 先按顺序把 4 段都准备到本地，几 MB 文件复制是毫秒级。
-                // v1.0.0.102：更新进行中已有本地文件的那段照常可用（copyAssetIfNeeded 先查文件），
-                // 只有真正缺文件的段才等更新结束，最多等 120 秒无进展，
-                // 期间显示「视频素材正在更新，正在准备…」，不再干巴巴卡在「正在准备视频…」。
+                // v1.0.0.105：优先只用已经下载好的完整段。只要有任意一段完整素材，
+                // 就不再把 APK 内置的 40 秒选段混进播放池，避免又变成「只有片段」。
                 val local = mutableListOf<Ready>()
-                var prepWait = 0
-                while (local.size < TimerVideoClips.CLIPS.size && prepWait < 240 && !cancelled.get()) {
-                    var added = 0
-                    for (clip in TimerVideoClips.CLIPS) {
-                        if (cancelled.get()) break
-                        if (local.any { it.clip.asset == clip.asset }) continue
-                        val f = copyAssetIfNeeded(clip) ?: continue
-                        if (f.length() > 1024L) {
-                            // 完整素材更新过就用完整时间轴，否则用内置 40 秒那套
-                            local.add(Ready(clip, f, TimerVideoSubtitles.cuesFor(ctx, clip.asset)))
-                            added++
-                        }
+                for (clip in TimerVideoClips.FULL) {
+                    if (cancelled.get()) break
+                    val f = File(filesDir, "timer_videos/${clip.asset}")
+                    if (VideoLibraryUpdater.isReady(ctx, clip.asset)) {
+                        local.add(Ready(clip, f, TimerVideoSubtitles.cuesFor(ctx, clip.asset)))
                     }
-                    if (added == 0) {
-                        prepWait++
-                        if (prepWait == 1) {
-                            handler.post {
-                                if (!destroyed.get() && !isFinishing && !isDestroyed) {
-                                    loadingTv.text = "视频素材正在更新，正在准备…"
-                                }
+                }
+                if (local.isEmpty()) {
+                    // 一段完整素材都没有：用内置 4 段兜底，保证离线也有画面
+                    var prepWait = 0
+                    while (local.size < TimerVideoClips.BUILTIN.size && prepWait < 240 && !cancelled.get()) {
+                        var added = 0
+                        for (clip in TimerVideoClips.BUILTIN) {
+                            if (cancelled.get()) break
+                            if (local.any { it.clip.asset == clip.asset }) continue
+                            val f = copyAssetIfNeeded(clip) ?: continue
+                            if (f.length() > 1024L) {
+                                local.add(Ready(clip, f, TimerVideoSubtitles.cuesFor(ctx, clip.asset)))
+                                added++
                             }
                         }
-                        try { Thread.sleep(500L) } catch (_: InterruptedException) { break }
-                    } else {
-                        prepWait = 0
+                        if (added == 0) {
+                            prepWait++
+                            if (prepWait == 1) {
+                                handler.post {
+                                    if (!destroyed.get() && !isFinishing && !isDestroyed) {
+                                        loadingTv.text = "视频素材正在更新，正在准备…"
+                                    }
+                                }
+                            }
+                            try { Thread.sleep(500L) } catch (_: InterruptedException) { break }
+                        } else {
+                            prepWait = 0
+                        }
                     }
                 }
                 if (local.isEmpty()) {
                     handler.post {
                         if (!destroyed.get() && !isFinishing && !isDestroyed) {
                             loadingTv.visibility = View.VISIBLE
-                            loadingTv.text = "视频素材暂不可用，请稍后重试"
+                            loadingTv.text = "视频素材暂不可用，请点卡片「联网」下载完整素材"
                         }
                     }
                     return@Thread
@@ -941,7 +1070,7 @@ class VideoTimerActivity : Activity() {
         }
     }
 
-    // 本地待播队列：只放内置文件，最多 2 段，切换不用等 I/O
+    // 本地待播队列：完整段优先，内置片段只在没有完整素材时兜底
     private val queue = java.util.concurrent.LinkedBlockingQueue<Ready>(4)
     // v1.0.0.102：记住已准备好的素材，换名窗口导致 setVideoPath 失败时可重试，
     // 不让播放器停在「正在准备视频…」
@@ -1015,7 +1144,9 @@ class VideoTimerActivity : Activity() {
         emptyQueueRetries = 0
         currentClip = next.clip
         currentCues = next.cues
-        titleTv.text = "$timerTitle · ${next.clip.title}（逐字中文字幕）"
+        // v1.0.0.105：只有真有语音时间轴的段才标注逐字字幕，其余完整段不套错字幕
+        val subtitleTag = if (next.cues.isEmpty()) "" else "（逐字中文字幕）"
+        titleTv.text = "$timerTitle · ${next.clip.title}$subtitleTag"
         lastSubtitleKey = ""
         subtitleTv.visibility = View.GONE
         subtitleTv.text = ""
