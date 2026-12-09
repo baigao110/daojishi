@@ -1463,7 +1463,7 @@ class MainActivity : Activity() {
         updatingDone = 0L
         updatingTotal = 0L
         updatingIndex = 1
-        updatingCount = TimerVideoClips.CLIPS.size
+        updatingCount = TimerVideoClips.FULL.size
         row.updatePercent = false
         // v1.0.0.102：先给一个明确的起始状态，连接 / 探测 / 校验阶段也一直有进度可见
         row.updateStatusText = updatingStatusText
@@ -1471,7 +1471,7 @@ class MainActivity : Activity() {
             row.updatePercent = !row.updatePercent
             row.renderUpdateProgress()
         }
-        row.showUpdateProgress(0L, 0L, 1, TimerVideoClips.CLIPS.size)
+        row.showUpdateProgress(0L, 0L, 1, TimerVideoClips.FULL.size)
         var lastPost = 0L
         var lastIndex = 0
         VideoLibraryUpdater.update(this,
