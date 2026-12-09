@@ -116,7 +116,9 @@ class MainActivity : Activity() {
             BuiltIn.MINUTE,
             BuiltIn.FIVE_MIN,
             BuiltIn.TEN_MIN, BuiltIn.HALF_HOUR, BuiltIn.HOUR,
-            BuiltIn.DAY, BuiltIn.WEEK, BuiltIn.MONTH,
+            BuiltIn.DAY, BuiltIn.WEEK,
+            BuiltIn.WEDNESDAY_20,  // v1.0.0.108：每周三晚上8点，紧跟「每周倒计时」、在「当月倒计时」前
+            BuiltIn.MONTH,
             BuiltIn.NOV22, BuiltIn.NOV22_1330,  // v199：当月之后；v1.0.0.65 起 GTA6 / 双11 已下线
             BuiltIn.DOUBLE_12,
             BuiltIn.YEAR,  // v165：今年倒计时
@@ -135,6 +137,7 @@ class MainActivity : Activity() {
         BuiltIn.HOUR to "距离本小时结束",
         BuiltIn.DAY to "距离今日结束",
         BuiltIn.WEEK to "距离本周结束",
+        BuiltIn.WEDNESDAY_20 to "距离本周三晚上8点结束",
         BuiltIn.MONTH to "距离本月结束",
         BuiltIn.NOV22 to "距离2026年11月22日0点整",
         BuiltIn.NOV22_1330 to "距离2026年11月22日13点30分",
@@ -174,6 +177,9 @@ class MainActivity : Activity() {
             // 内置倒计时（当日 / 当月）跨天、跨月后目标时间会变，需要整表重建；
             // 拖动排序过程中不重建，避免打断操作。
             if (refreshBuiltInTargets() && dragInfo == null) {
+                // v1.0.0.108：节气跨过交节点后目标跳到下一年，按新目标重排节气段
+                // （最近的节气排到「今年倒计时」后面，跨过去的那个挪到 48 档末尾）。
+                applyBuiltInOrder()
                 CountdownStore.save(this@MainActivity, data)
                 rebuildList()
                 syncService()
@@ -2273,6 +2279,17 @@ class MainActivity : Activity() {
         orderPrefs.edit().putString("builtin_order", types.joinToString(",")).apply()
     }
 
+    /**
+     * v1.0.0.108：把 48 档节气按「此刻之后最近一次交节时刻」重新排序，
+     * 只动节气之间的先后，除夕 / 春节、今年等其它内置项位置一律不碰。
+     * 于是「今年倒计时」后面紧跟的就是当前年月日之后最近的那一个节气；
+     * 某档归零跳到下一年后，它的目标变成最远的那一档，自然排到 48 档末尾。
+     */
+    private fun sortedJieqiTypes(): List<Int> =
+        (BuiltIn.JIEQI_2026_FIRST..BuiltIn.JIEQI_2027_LAST).toList().sortedBy { t ->
+            BuiltIn.fixedTargetMillis(t) ?: Long.MAX_VALUE
+        }
+
     /** 目标顺序：拖出来的（自定义）排前面，出厂顺序把剩下的补齐。 */
     private fun mergedBuiltInOrder(): List<Int> {
         val m = ArrayList<Int>()
@@ -2308,6 +2325,16 @@ class MainActivity : Activity() {
                 var at = m.indexOf(BuiltIn.YEAR) + 1
                 for (t in tail) { m.add(at, t); at++ }
             }
+        }
+        // v1.0.0.108：48 档节气整体按「此刻之后最近一次交节时刻」动态排序 ——
+        // 紧跟今年 / 除夕 / 春节之后的就是当前年月日之后最近的那一个节气；
+        // 某档归零跳到下一年后目标变成最远的那档，自动挪到 48 档末尾。
+        // 只占住原先那些节气槽位，其它内置项（含用户拖出来的顺序）位置一律不动。
+        val slots = ArrayList<Int>()
+        for (i in m.indices) if (BuiltIn.isJieqi(m[i])) slots.add(i)
+        val sorted = sortedJieqiTypes()
+        if (slots.size == sorted.size) {
+            for (k in slots.indices) m[slots[k]] = sorted[k]
         }
         return m
     }
@@ -2348,7 +2375,8 @@ class MainActivity : Activity() {
         // 回显真实结果：点了没变化就别让用户以为这颗按钮坏了
         val nowTypes = data.mapNotNull { if (it.isBuiltIn()) it.builtIn else null }
         val names = nowTypes.joinToString(" → ") { t -> builtInInfo[t]?.first ?: "$t" }
-        val isDefault = nowTypes == defaultBuiltInOrder
+        // v1.0.0.108：节气段是按当前日期动态排的，出厂判断也要比「动态后的目标顺序」
+        val isDefault = nowTypes == mergedBuiltInOrder()
         Toast.makeText(
             this,
             if (isDefault)
