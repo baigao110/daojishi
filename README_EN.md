@@ -23,10 +23,14 @@ so you only need to glance at it to check how much time is left.
 
 ---
 
-## Current Version & Recent Updates (v1.0.0.106)
+## Current Version & Recent Updates (v1.0.0.107)
 
-> Latest version: **v1.0.0.106** (versionCode 241). Download the latest APK from
+> Latest version: **v1.0.0.107** (versionCode 242). Download the latest APK from
 > [Releases](https://github.com/baigao110/daojishi/releases/latest) and install directly.
+
+What changed in v1.0.0.107:
+
+- **Cleaner download progress**: the progress occupies its own first line — "downloaded X / total Y (percentage)" at a glance — with the status on the second line. The old version crammed three clip counters into one line ("7/39", "downloading 7/36", "9/39 ready") using three different denominators (queue index / batch pending count / global total), which was confusing. Now only one global counter remains: "9/39 ready · downloading《The Skit》", with no duplication.
 
 What changed in v1.0.0.106:
 
