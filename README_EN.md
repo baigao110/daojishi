@@ -23,10 +23,14 @@ so you only need to glance at it to check how much time is left.
 
 ---
 
-## Current Version & Recent Updates (v1.0.0.107)
+## Current Version & Recent Updates (v1.0.0.108)
 
-> Latest version: **v1.0.0.107** (versionCode 242). Download the latest APK from
+> Latest version: **v1.0.0.108** (versionCode 243). Download the latest APK from
 > [Releases](https://github.com/baigao110/daojishi/releases/latest) and install directly.
+
+What changed in v1.0.0.108:
+
+- **UI screen-on now covers the download prompt**: with "Keep UI screen on" enabled, the "new version / download app" prompt page also keeps the screen awake — including the whole APK download. With the switch off, the screen follows the system sleep timeout as before.
 
 What changed in v1.0.0.107:
 
