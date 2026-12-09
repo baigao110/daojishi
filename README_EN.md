@@ -23,17 +23,22 @@ so you only need to glance at it to check how much time is left.
 
 ---
 
-## Current Version & Recent Updates (v1.0.0.102)
+## Current Version & Recent Updates (v1.0.0.103)
 
-> Latest version: **v1.0.0.102** (versionCode 238). Download the latest APK from
+> Latest version: **v1.0.0.103** (versionCode 239). Download the latest APK from
 > [Releases](https://github.com/baigao110/daojishi/releases/latest) and install directly.
+
+What changed in v1.0.0.103:
+
+- **Fixed the real cause of "cannot update media online"**: three of the four source files are faststart (moov at the beginning). The old check only looked for moov near the end of the file, so it always failed once a carrier proxy rewrote Content-Length. Validation now walks the MP4 box chain from the head and accepts both layouts, while still rejecting truncated files.
+- **Progress no longer disappears mid-update**: progress state is keyed by timer id, persisted to disk, and restored after list rebuilds, returning from playback, or backgrounding the app.
+- **Removed the HEAD pre-flight**: intercepted HEAD requests used to burn 24 seconds before any progress appeared. Downloads now start immediately and use the GET response length to refine the percentage.
+- **No more "Preparing video" hang mid-update**: media renaming and opening now share one file lock, so the player can never open a half-renamed file.
+- **No more crash on leaving the video page**: the whole teardown path is guarded and `super.onDestroy()` runs in a `finally` block.
 
 What changed in v1.0.0.102:
 
-- **On-disk update transaction**: the subtitle-mapping snapshot is written to a transaction file before swapping. If the update is interrupted or the process is killed mid-swap, the next launch rolls back media and subtitles together — no more "half full version, half short clip" state.
-- **Progress is always visible**: connecting, downloading, validating and swapping each post a status line on the card, with tighter network timeouts. No more silent "tapped update, saw nothing".
-- **Opening the video page mid-update no longer hangs on "Preparing video"**: clips already on disk play normally, and a failed setVideoPath during the rename window is retried automatically.
-- **No more crash when leaving the video page**: the prep thread's queue wait is interruptible and all exceptions are caught; the resume dialog now has a close button in the top-right corner.
+- Subtitle mappings were snapshotted to an on-disk transaction before swapping, so media and subtitles roll back together; status lines were added to the progress row; the resume dialog gained a close button.
 
 What changed in v1.0.0.100:
 
