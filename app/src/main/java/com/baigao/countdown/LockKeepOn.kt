@@ -2,7 +2,6 @@ package com.baigao.countdown
 
 import android.app.KeyguardManager
 import android.content.Context
-import android.content.Intent
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.PowerManager
@@ -19,17 +18,17 @@ import android.view.WindowManager
  * - 开关打开 → 屏幕一直亮着，锁屏界面上也能一直瞄那个倒计时；
  * - 开关关闭 → 立刻撤掉常亮，熄屏时间交还给手机系统设置。
  *
- * v66 / v67 为什么没生效（教训）：
- * 1) 官方文档写得很死：`FLAG_KEEP_SCREEN_ON` **只能在 Activity 里设**，服务 / 悬浮窗设了不算；
- *    而且「应用回到后台后系统会照常熄屏」——所以透明小窗那一路在后台等于白挂；
- * 2) Android 12+ 对后台应用持有的唤醒锁会强制释放 / 降权，屏幕级唤醒锁同样指望不上。
+ * 早期单独靠悬浮窗 Flag / 后台唤醒锁都不可靠：前者只在窗口可见时有效、应用退到后台
+ * 系统会照常熄屏；后者在 Android 12+ 的普通后台进程里会被降权。现在唤醒锁由
+ * **前台服务**持有，配合未锁屏时的透明小窗，不再需要任何 Activity 挂在锁屏上。
  *
- * 现在的主角是 [LockKeepActivity]：一个挂在锁屏之上、全透明、不抢焦点不拦触摸的全屏 Activity，
- * 带上 `FLAG_KEEP_SCREEN_ON` —— 系统闹钟能在锁屏上一直亮着，靠的就是这一手。
+ * v1.0.0.112 起不再拉起 [LockKeepActivity]：哪怕缩成 1dp，只要带 `showWhenLocked`
+ * 挂在锁屏上，部分国产 ROM 仍会打断 Keyguard 绘制，点亮后只剩状态栏一片黑。
+ * 现在只保留两路不碰锁屏的常亮手段：
+ * - 前台服务持有的屏幕级唤醒锁（SCREEN_BRIGHT_WAKE_LOCK + ACQUIRE_CAUSES_WAKEUP）；
+ * - 未锁屏时的透明小窗（FLAG_KEEP_SCREEN_ON）。
  *
- * 另外两路降级为保险（谁有用算谁）：
- * - 未锁屏时的透明小窗（FLAG_KEEP_SCREEN_ON）；
- * - 屏幕级唤醒锁（SCREEN_BRIGHT_WAKE_LOCK + ACQUIRE_CAUSES_WAKEUP）。
+ * [LockKeepActivity] 仅作为历史兼容保留，正常情况下永远不会在锁屏上启动。
  *
  * 触发时机：服务每秒 tick、兜底闹钟每 10 秒、以及屏幕点亮 / 解锁广播（见 LockScreenRefreshReceiver）。
  */
@@ -96,7 +95,8 @@ object LockKeepOn {
             detach(ctx)
             return
         }
-        if (!holding) {
+        // 前台服务唤醒锁可能被系统省电策略收走；每次 apply 都核一下，掉了就立刻补上。
+        if (!holding || wakeLock?.isHeld != true) {
             holding = true
             acquireWakeLock(ctx)
         }
@@ -105,12 +105,9 @@ object LockKeepOn {
             windowOn = tryAddWindow(ctx)
             if (!windowOn) retryAt = System.currentTimeMillis() + 5_000
         }
-        // 主角：锁屏界面上的透明常亮页（FLAG_KEEP_SCREEN_ON 只认 Activity）
-        if (isKeyguardShowing(ctx) && isScreenOn(ctx) && !backedOff && !activityOn &&
-            System.currentTimeMillis() >= activityRetryAt
-        ) {
-            ensureActivity(ctx)
-        }
+        // v1.0.0.112：不再在锁屏上拉起常亮 Activity。哪怕 1dp + 全透明，
+        // showWhenLocked 仍会让部分 ROM 的 Keyguard 不绘制（点亮后只剩状态栏黑屏）。
+        // 常亮改由前台服务的唤醒锁 + 上面的透明小窗承担；锁屏界面完全不碰。
     }
 
     /** 关开关 / 通知收掉 / 服务停掉时调用：把「按着屏幕」的效果全部撤掉。 */
@@ -158,21 +155,10 @@ object LockKeepOn {
         backedOff = false
     }
 
+    /** v1.0.0.112 起永久停用：锁屏上绝不再起 Activity，避免 ROM 打断 Keyguard 绘制。 */
+    @Suppress("UNUSED_PARAMETER")
     private fun ensureActivity(ctx: Context) {
-        try {
-            val i = Intent(ctx, LockKeepActivity::class.java)
-            i.addFlags(
-                Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_NO_ANIMATION or
-                        Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
-            )
-            ctx.startActivity(i)
-            // 起没起来由 Activity 自己回报（onActivityShown）；没回报就 3 秒后再试
-            activityRetryAt = System.currentTimeMillis() + 3_000
-        } catch (e: Throwable) {
-            Log.w(TAG, "keep activity: ${e.message}")
-            activityRetryAt = System.currentTimeMillis() + 3_000
-        }
+        activityRetryAt = System.currentTimeMillis() + 3_000
     }
 
     private fun canOverlay(ctx: Context): Boolean =
