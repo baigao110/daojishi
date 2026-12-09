@@ -23,19 +23,23 @@ so you only need to glance at it to check how much time is left.
 
 ---
 
-## Current Version & Recent Updates (v1.0.0.110)
+## Current Version & Recent Updates (v1.0.0.112)
 
-> Latest version: **v1.0.0.110** (versionCode 245). Download the latest APK from
+> Latest version: **v1.0.0.112** (versionCode 247). Download the latest APK from
 > [Releases](https://github.com/baigao110/daojishi/releases/latest) and install directly.
+
+What changed in v1.0.0.112:
+
+- **No more black lock screen on wake**: fixed "after expanding a floating countdown, every time you lock and wake the screen only the time/signal row is lit and everything below is black". v109 shrank the screen-on helper page to a 1dp corner window, but it still carried `showWhenLocked` and was still launched on wake, so some ROMs kept breaking Keyguard drawing. The service no longer starts any page over the lock screen; screen-on is now handled only by the foreground-service wake lock and the floating-window keep-screen-on flag, leaving the lock screen, notifications and clock to draw normally.
 
 What changed in v1.0.0.110:
 
 - **Countdowns keep ticking while the update prompt is shown**: fixed "when the update/download prompt appears, every countdown in the UI stops ticking". The prompt is a translucent page, so the main screen is merely paused and still visible behind the dim overlay — the tick timer used to stop exactly at that pause, freezing the numbers. The timer now stops only when you truly leave the screen (go home / get fully covered), so countdowns keep running while the prompt is up, and don't double-speed when you return.
 - **Tapping outside the prompt no longer closes it**: avoids accidentally dismissing the update reminder. Close it only through the explicit buttons — "Later" / "Ignore this version" / "Update now" on the prompt, or "Cancel download" on the download page.
 
-What changed in v1.0.0.109:
+Earlier in v1.0.0.109:
 
-- **Fixed "black screen after lighting up from lock screen with a floating window expanded"**: on some phones, expanding a countdown's floating window then locking and waking the screen showed a blank black screen. The cause was the transparent screen-on helper page being full-screen, which suppressed the lock screen's own drawing on some ROMs. It is now a 1dp window in the top corner — the keep-screen-on behaviour is unchanged, but it no longer covers the lock screen, so the lock screen and its notifications display normally.
+- **First attempt at fixing "black screen after lighting up from lock screen with a floating window expanded"**: the screen-on helper page was shrunk from full-screen to a 1dp window in the top corner. v112 found that shrinking alone was not enough — a page carrying `showWhenLocked` could still break lock-screen drawing on some ROMs — so the app no longer starts any page over the lock screen at all.
 
 What changed in v1.0.0.108:
 
