@@ -141,7 +141,8 @@ class UpdateActivity : Activity() {
         card.host.addView(tv)
         card.title.text = "正在下载 v${info.name}…"
         card.negative.visibility = View.GONE
-        card.positive.text = "先不了"
+        // v1.0.0.108 覆盖版：与提示页「这次先忽略」区分语义 —— 下载中这个按钮明确是中止下载
+        card.positive.text = "取消下载"
         card.positive.setOnClickListener {
             canceled.set(true)
             finish()
