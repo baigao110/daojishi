@@ -43,6 +43,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="3dp"
             android:maxLines="1"
+            android:maxWidth="240dp"
             android:ellipsize="end"
             android:text="随机相声 / 小品"
             android:textColor="#FFEAF6FF"
