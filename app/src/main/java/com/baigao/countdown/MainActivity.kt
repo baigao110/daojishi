@@ -58,8 +58,27 @@ class MainActivity : Activity() {
     /** v156：卡片上「显示模式 / 动画 / 颜色」三颗按钮弹出的下拉面板（同一时刻只开一层）。 */
     private var pickPopup: PopupWindow? = null
 
-    /** v1.0.0.88：正在联网更新视频素材的卡片行，进度只刷这一行。 */
-    private var updatingRow: CountdownRow? = null
+    /**
+     * v1.0.0.103：进度状态按计时器 id 存在 Activity，不再只挂在行对象上。
+     * rebuildList() 会 removeAllViews 并新建全部 CountdownRow，旧引用变成孤儿 View：
+     * 之前所有进度回调都写给那个孤儿，界面上就是「更新到一半进度突然没了」。
+     */
+    private var updatingRowId = ""
+    private var updatingStatusText = ""
+    private var updatingDone = 0L
+    private var updatingTotal = 0L
+    private var updatingIndex = 0
+    private var updatingCount = 0
+    /** 每次都按 id 重新从当前列表里找行，重建后依然刷得到。 */
+    private val updatingRow: CountdownRow?
+        get() {
+            if (updatingRowId.isBlank()) return null
+            for (i in 0 until listContainer.childCount) {
+                val r = listContainer.getChildAt(i) as? CountdownRow ?: continue
+                if (r.boundId == updatingRowId) return r
+            }
+            return null
+        }
 
     /** 已被用户删除的内置倒计时类型（存 SharedPreferences，避免下次启动又被自动补齐）。 */
     private lateinit var removedPrefs: SharedPreferences
@@ -804,6 +823,21 @@ class MainActivity : Activity() {
         // 已经进到 App 了，清掉通知栏上的更新提醒
         UpdateNotifier.cancel(this)
         loadData()
+        // v1.0.0.103：更新期间从视频播放页 / 后台回来，按落盘快照恢复进度，
+        // 不再出现「回到主界面进度行空了、像是自动退出了更新状态」。
+        if (VideoLibraryUpdater.isBusy()) {
+            val s = VideoLibraryUpdater.snapshot(this)
+            if (s.running) {
+                updatingStatusText = s.status.ifEmpty { "正在更新素材…" }
+                updatingDone = s.done
+                updatingTotal = s.total
+                updatingIndex = if (s.index > 0) s.index else 1
+                updatingCount = s.count
+                if (updatingRowId.isBlank()) {
+                    updatingRowId = data.firstOrNull { it.timerDurationMillis > 0L }?.id ?: ""
+                }
+            }
+        }
         rebuildList()
         try {
             registerReceiver(dataChangedReceiver, IntentFilter(CountdownService.ACTION_DATA_CHANGED))
@@ -1424,10 +1458,15 @@ class MainActivity : Activity() {
             Toast.makeText(this, "视频素材正在更新中，请稍候", Toast.LENGTH_SHORT).show()
             return
         }
-        updatingRow = row
+        updatingRowId = row.boundId
+        updatingStatusText = "正在连接素材服务器…"
+        updatingDone = 0L
+        updatingTotal = 0L
+        updatingIndex = 1
+        updatingCount = TimerVideoClips.CLIPS.size
         row.updatePercent = false
         // v1.0.0.102：先给一个明确的起始状态，连接 / 探测 / 校验阶段也一直有进度可见
-        row.updateStatusText = "正在连接素材服务器…"
+        row.updateStatusText = updatingStatusText
         row.updateTv.setOnClickListener {
             row.updatePercent = !row.updatePercent
             row.renderUpdateProgress()
@@ -1446,6 +1485,11 @@ class MainActivity : Activity() {
                         lastPost = now
                         tickHandler.post {
                             if (!isFinishing && !isDestroyed) {
+                                // v1.0.0.103：状态存在 Activity，行被 rebuildList 换掉也能恢复
+                                updatingDone = done
+                                updatingTotal = total
+                                updatingIndex = index
+                                updatingCount = count
                                 updatingRow?.showUpdateProgress(done, total, index, count)
                             }
                         }
@@ -1455,17 +1499,22 @@ class MainActivity : Activity() {
             onDone = { ok, message ->
                 tickHandler.post {
                     if (!isFinishing && !isDestroyed) {
+                        val id = updatingRowId
                         val r = updatingRow
                         if (r != null) {
                             r.updateTv.visibility = View.VISIBLE
+                            r.updateStatusText = ""
                             r.updateTv.text = message
                         }
                         Toast.makeText(this@MainActivity, message, Toast.LENGTH_SHORT).show()
                         tickHandler.postDelayed({
-                            if (!isFinishing && !isDestroyed) {
-                                r?.updateTv?.visibility = View.GONE
-                                r?.updateStatusText = ""
-                                if (updatingRow === r) updatingRow = null
+                            if (!isFinishing && !isDestroyed && updatingRowId == id) {
+                                updatingRow?.let { row ->
+                                    row.updateTv.visibility = View.GONE
+                                    row.updateStatusText = ""
+                                }
+                                updatingRowId = ""
+                                updatingStatusText = ""
                             }
                         }, 4000L)
                     }
@@ -1476,6 +1525,7 @@ class MainActivity : Activity() {
             onStatus = { status ->
                 tickHandler.post {
                     if (!isFinishing && !isDestroyed) {
+                        updatingStatusText = status
                         updatingRow?.let { r ->
                             r.updateStatusText = status
                             r.renderUpdateProgress()
@@ -2551,12 +2601,23 @@ class MainActivity : Activity() {
             }
             videoBtn.visibility = if (isTimer) View.VISIBLE else View.GONE
             netBtn.visibility = if (isTimer) View.VISIBLE else View.GONE
-            // v1.0.0.88：卡片重建时收起上一轮的更新进度，别把旧进度带到别的计时器上
+            // v1.0.0.103：先清再按 id 恢复。更新进行中列表一重建，
+            // 回调原本写给旧行（已成孤儿 View），新行就永远空白 —— 这是「进度中途消失」的根因。
             updatePercent = false
             updateStatusText = ""
             lastDone = 0L
             lastTotal = 0L
+            lastIndex = 0
+            lastCount = 0
             updateTv.visibility = View.GONE
+            updateTv.setOnClickListener {
+                updatePercent = !updatePercent
+                renderUpdateProgress()
+            }
+            if (updatingRowId == c.id && VideoLibraryUpdater.isBusy()) {
+                updateStatusText = updatingStatusText
+                showUpdateProgress(updatingDone, updatingTotal, updatingIndex, updatingCount)
+            }
 
             // 多选删除的勾选框：平时藏着，进了多选才每行都亮出来
             checkBox = v.findViewById(R.id.itemCheck)
