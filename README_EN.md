@@ -33,6 +33,7 @@ What changed in v1.0.0.108:
 - **New "Every Wednesday 8 PM" countdown**: a built-in placed right after the weekly countdown and before the monthly one. Its target is 20:00 this Wednesday (tonight if it's Wednesday and before 8 PM, otherwise next Wednesday); it auto-advances a week at zero, with card / floating window / display modes identical to the other built-ins.
 - **24 solar terms now sort by the current date**: all 48 terms are ordered starting right after the "This Year" countdown, leading with the term nearest to today and following the 24-term sequence; once a term hits zero and jumps to the next year, it automatically moves to the end (e.g. 2026 Start of Winter goes to the back). Chinese New Year's Eve and Lunar New Year's Day remain immediately after "This Year".
 - **UI screen-on now covers the download prompt**: with "Keep UI screen on" enabled, the "new version / download app" prompt page also keeps the screen awake — including the whole APK download. With the switch off, the screen follows the system sleep timeout as before.
+- **Clearer update-prompt buttons**: the "new version" page keeps "Ignore this time", while the "downloading" page button "Not now" is renamed to "Cancel download", making it explicit that it aborts the in-progress download — no more overlapping meanings.
 
 What changed in v1.0.0.107:
 
