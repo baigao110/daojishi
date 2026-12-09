@@ -2696,13 +2696,16 @@ class MainActivity : Activity() {
             if (!::updateTv.isInitialized) return
             val pct = if (lastTotal > 0L) ((lastDone * 100L) / lastTotal).coerceIn(0L, 100L) else 0L
             val mb = { v: Long -> String.format(Locale.CHINA, "%.1fMB", v / 1048576f) }
-            // 进度永远排最前：ellipsize=end 只截尾部，保证已下载/总量/百分比始终可见
+            // v1.0.0.107：第一行固定是进度（已下载/总量/百分比），第二行是状态；用换行符
+            // 显式分行，不再靠 TextView 自动折行（否则断在「正在下载第」中间很难读）。
+            // 不再把「第 i/N 段」塞进进度行 —— 它和状态里的段号分母不同（7/39 配 7/36、9/39），
+            // 三个段号并排让用户分不清；段号只在状态行出现一次，且统一成全局 39 段口径。
             val head = if (updatePercent) {
-                "${pct}%（${mb(lastDone)} / ${mb(lastTotal)}）· 第${lastIndex}/${lastCount}段"
+                "更新素材 ${pct}%（${mb(lastDone)} / ${mb(lastTotal)}）"
             } else {
-                "已下载 ${mb(lastDone)} / 总 ${mb(lastTotal)}（${pct}%）· 第${lastIndex}/${lastCount}段"
+                "已下载 ${mb(lastDone)} / 总 ${mb(lastTotal)}（${pct}%）"
             }
-            updateTv.text = if (updateStatusText.isEmpty()) head else "$head · $updateStatusText"
+            updateTv.text = if (updateStatusText.isEmpty()) head else "$head\n$updateStatusText"
         }
 
         private var velX = 0f
