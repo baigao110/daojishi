@@ -23,10 +23,14 @@ so you only need to glance at it to check how much time is left.
 
 ---
 
-## Current Version & Recent Updates (v1.0.0.108)
+## Current Version & Recent Updates (v1.0.0.109)
 
-> Latest version: **v1.0.0.108** (versionCode 243). Download the latest APK from
+> Latest version: **v1.0.0.109** (versionCode 244). Download the latest APK from
 > [Releases](https://github.com/baigao110/daojishi/releases/latest) and install directly.
+
+What changed in v1.0.0.109:
+
+- **Fixed "black screen after lighting up from lock screen with a floating window expanded"**: on some phones, expanding a countdown's floating window then locking and waking the screen showed a blank black screen. The cause was the transparent screen-on helper page being full-screen, which suppressed the lock screen's own drawing on some ROMs. It is now a 1dp window in the top corner — the keep-screen-on behaviour is unchanged, but it no longer covers the lock screen, so the lock screen and its notifications display normally.
 
 What changed in v1.0.0.108:
 
