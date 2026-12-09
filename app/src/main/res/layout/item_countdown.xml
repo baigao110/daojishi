@@ -256,7 +256,8 @@
 
         </LinearLayout>
 
-        <!-- v1.0.0.88：联网更新进度，点这行在「已下载/总量」与百分比之间切换 -->
+        <!-- v1.0.0.88：联网更新进度，点这行在「已下载/总量」与百分比之间切换
+             v1.0.0.106：改两行显示（进度在前、状态在后），避免长状态文字把进度数字挤掉 -->
         <TextView
             android:id="@+id/itemVideoUpdate"
             android:layout_width="match_parent"
@@ -264,10 +265,10 @@
             android:layout_marginTop="4dp"
             android:clickable="true"
             android:ellipsize="end"
-            android:maxLines="1"
+            android:maxLines="2"
             android:paddingTop="2dp"
             android:paddingBottom="2dp"
-            android:text="更新素材 0MB / 0MB · 点此切百分比"
+            android:text="已下载 0.0MB / 总 0.0MB（0%）"
             android:textColor="#4DFBFF"
             android:textSize="11sp"
             android:visibility="gone" />
