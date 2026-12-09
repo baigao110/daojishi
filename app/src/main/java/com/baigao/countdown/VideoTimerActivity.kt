@@ -25,6 +25,15 @@ import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
 
 /**
+ * v1.0.0.103：更新线程与播放线程共用一把文件锁。
+ * 换名窗口里 setVideoPath / assets 复制若正好撞上 rename，MediaPlayer 会打开半截文件，
+ * 轻则停在「正在准备视频…」，重则 native 层崩溃。素材改名与打开统一走这把锁。
+ */
+object VideoFileLock {
+    fun <T> with(block: () -> T): T = synchronized(this) { block() }
+}
+
+/**
  * v1.0.0.87：相声 / 小品视频**内置在 APK 里**（app/src/main/assets/timer_videos/）。
  * 播放前一次性复制到应用私有目录，之后全程读本地文件 —— 不联网、无下载、无加载、无缓冲。
  * v1.0.0.89：字幕不再是预设台词，改为从视频**真实语音识别**得到的时间轴（见 TimerVideoSubtitles），
@@ -71,6 +80,46 @@ object VideoLibraryUpdater {
     private const val MARKER = "library_tx.json"
     /** 完整素材至少 4MB；内置 40 秒片段约 1.3MB，进不来。 */
     private const val COMPLETE_MIN_SIZE = 4L * 1024 * 1024
+    // v1.0.0.103：把进度 / 阶段状态落到磁盘。rebuildList() 会换掉整行的 View，
+    // 之前状态只存在行对象里，一重建就"看不到进度"；现在 Activity 每次都从这份快照恢复。
+    private const val KEY_RUNNING = "update_running"
+    private const val KEY_STATUS = "update_status"
+    private const val KEY_DONE = "update_done"
+    private const val KEY_TOTAL = "update_total"
+    private const val KEY_INDEX = "update_index"
+    private const val KEY_COUNT = "update_count"
+
+    data class UpdateSnapshot(
+        val running: Boolean, val status: String, val done: Long,
+        val total: Long, val index: Int, val count: Int
+    )
+
+    /** 页面重建 / 从后台回来时读取当前更新状态，保证进度行一直在。 */
+    fun snapshot(ctx: Context): UpdateSnapshot {
+        val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return UpdateSnapshot(
+            running = busy.get() && p.getBoolean(KEY_RUNNING, false),
+            status = p.getString(KEY_STATUS, "") ?: "",
+            done = p.getLong(KEY_DONE, 0L),
+            total = p.getLong(KEY_TOTAL, 0L),
+            index = p.getInt(KEY_INDEX, 0),
+            count = p.getInt(KEY_COUNT, TimerVideoClips.CLIPS.size)
+        )
+    }
+
+    private fun saveSnapshot(ctx: Context, s: UpdateSnapshot) {
+        try {
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().apply {
+                putBoolean(KEY_RUNNING, s.running)
+                putString(KEY_STATUS, s.status)
+                putLong(KEY_DONE, s.done)
+                putLong(KEY_TOTAL, s.total)
+                putInt(KEY_INDEX, s.index)
+                putInt(KEY_COUNT, s.count)
+            }.apply()
+        } catch (_: Throwable) {}
+    }
+
     private val busy = AtomicBoolean(false)
     private val main = Handler(Looper.getMainLooper())
     fun isBusy(): Boolean = busy.get()
@@ -90,6 +139,12 @@ object VideoLibraryUpdater {
         if (busy.get()) return
         val dir = File(ctx.filesDir, "timer_videos")
         if (!dir.exists()) return
+        // v1.0.0.103：上次进程若死在更新中途，磁盘上的 running 标记会残留；
+        // 本轮自愈已经把素材/字幕整体回滚，标记必须一并清掉，否则进度行会一直挂着。
+        try {
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putBoolean(KEY_RUNNING, false).apply()
+        } catch (_: Throwable) {}
         val marker = File(dir, MARKER)
         val inTransaction = marker.exists()
         val tx = if (inTransaction) {
@@ -100,6 +155,8 @@ object VideoLibraryUpdater {
             }
         } else null
 
+        // v1.0.0.103：自愈过程同样持锁，避免和正在进行的更新换名互相踩踏
+        VideoFileLock.with {
         for (clip in TimerVideoClips.CLIPS) {
             val target = File(dir, clip.asset)
             val bak = File(dir, clip.asset + ".bak")
@@ -152,6 +209,7 @@ object VideoLibraryUpdater {
                 try { f.delete() } catch (_: Throwable) {}
             }
         }
+        }
     }
 
     /** 落盘事务记录：内容就是更新前的字幕映射快照，进程被杀后 cleanup 据此整体回滚。 */
@@ -176,29 +234,77 @@ object VideoLibraryUpdater {
      * 这里只读文件头尾的 MP4 box 魔数（ftyp 开头、尾部能找到 moov），纯字节检查，
      * 不调用 MediaMetadataRetriever / 系统解码器（那种在部分机型会 native 崩溃）。
      */
+    private fun be32(b: ByteArray, p: Int): Long =
+        ((b[p].toLong() and 0xFF) shl 24) or ((b[p + 1].toLong() and 0xFF) shl 16) or
+        ((b[p + 2].toLong() and 0xFF) shl 8) or (b[p + 3].toLong() and 0xFF)
+
+    private fun be64(b: ByteArray, p: Int): Long {
+        var v = 0L
+        for (i in 0..7) v = (v shl 8) or (b[p + i].toLong() and 0xFF)
+        return v
+    }
+
+    /**
+     * v1.0.0.103 重写：旧版只扫文件尾 2MB 找 moov，而四条 CDN 素材里有三条是
+     * faststart（moov 在开头 36 字节处），尾部根本没有 moov —— 只要真机代理改写
+     * Content-Length 让长度校验失效，结构校验就必然失败，表现就是「无法联网更新」。
+     * 现在从文件头逐个走 MP4 box：faststart 文件必须能一路走到 EOF 且同时见到 moov/mdat；
+     * 非 faststart 文件则到 mdat 后扫尾 2MB，并要求 moov box 尺寸正好贴住 EOF。
+     * 半截文件在任何一条路径上都会被 box 尺寸挡掉，不再误判为完整版。
+     */
     private fun looksLikeCompleteMp4(f: File): Boolean {
         if (!f.exists() || f.length() < COMPLETE_MIN_SIZE) return false
         return try {
+            val len = f.length()
             FileInputStream(f).use { ins ->
-                val head = ByteArray(12)
-                if (ins.read(head) < 12) return false
-                // 标准 MP4 前 12 字节：4 字节 box 长度 + "ftyp"
+                val head = ByteArray(256 * 1024)
+                val hn = ins.read(head)
+                if (hn < 12) return false
                 if (!(head[4] == 'f'.code.toByte() && head[5] == 't'.code.toByte() &&
                                 head[6] == 'y'.code.toByte() && head[7] == 'p'.code.toByte())) return false
-                // moov box 可能在前部（faststart）或尾部，扫头 64KB + 尾 2MB
-                val tailLen = 2L * 1024 * 1024
-                val scanLen = minOf(f.length(), tailLen)
-                val buf = ByteArray(scanLen.toInt())
-                ins.channel.position(f.length() - scanLen)
+                var pos = 0
+                var sawMoov = false
+                var sawMdat = false
+                var mdatEnd = 0L
+                while (pos + 8 <= hn) {
+                    var size = be32(head, pos)
+                    var hdr = 8
+                    if (size == 1L) {
+                        if (pos + 16 > hn) break
+                        size = be64(head, pos + 8)
+                        hdr = 16
+                    } else if (size == 0L) break
+                    // 声明的 box 超出实际文件长度 = 下载被截断，直接判不完整
+                    if (size < hdr || size > Int.MAX_VALUE || size > len - pos) break
+                    val type = String(head, pos + 4, 4, Charsets.US_ASCII)
+                    if (type == "moov") sawMoov = true
+                    if (type == "mdat") {
+                        sawMdat = true
+                        mdatEnd = pos + size
+                    }
+                    pos += size.toInt()
+                    // faststart：moov 在前、mdat 是最后一个 box 且刚好到 EOF
+                    if (sawMoov && sawMdat && pos.toLong() == len) return true
+                    if (sawMdat) break   // moov 在尾部，转去尾扫
+                }
+                if (!sawMdat) return false
+                val tailLen = minOf(len, 2L * 1024 * 1024)
+                val tail = ByteArray(tailLen.toInt())
+                ins.channel.position(len - tailLen)
                 var n = 0
-                while (n < buf.size) {
-                    val r = ins.read(buf, n, buf.size - n)
+                while (n < tail.size) {
+                    val r = ins.read(tail, n, tail.size - n)
                     if (r < 0) break
                     n += r
                 }
-                for (i in 0..n - 4) {
-                    if (buf[i] == 'm'.code.toByte() && buf[i + 1] == 'o'.code.toByte() &&
-                            buf[i + 2] == 'o'.code.toByte() && buf[i + 3] == 'v'.code.toByte()) return true
+                for (i in 4..n - 4) {
+                    if (tail[i] == 'm'.code.toByte() && tail[i + 1] == 'o'.code.toByte() &&
+                            tail[i + 2] == 'o'.code.toByte() && tail[i + 3] == 'v'.code.toByte()) {
+                        val size = be32(tail, i - 4)
+                        val start = len - tailLen + i - 4
+                        // 必须接在 mdat 之后，且 box 末端正好是 EOF
+                        if (size >= 8 && start >= mdatEnd - 8 && start + size == len) return true
+                    }
                 }
                 false
             }
@@ -221,7 +327,14 @@ object VideoLibraryUpdater {
         }
         // 只留应用上下文：更新期间页面退出 / 旋转都不会持有 Activity，也不会内存泄漏
         val app = ctx.applicationContext
+        // v1.0.0.103：阶段状态落盘。列表一重建就能从快照恢复，进度行不会再"中途消失"。
+        var snap = UpdateSnapshot(
+            true, "正在连接素材服务器…", 0L, 0L, 0, TimerVideoClips.CLIPS.size
+        )
+        saveSnapshot(app, snap)
         fun status(s: String) {
+            snap = snap.copy(status = s)
+            saveSnapshot(app, snap)
             main.post { onStatus(s) }
         }
         Thread {
@@ -246,32 +359,13 @@ object VideoLibraryUpdater {
                 // 启动自愈由播放页 onCreate 的 cleanup 负责，本轮的 .bak/.new 由 finally 清理。
                 // 每次更新把几条直链重新洗牌后落到固定文件名，素材组合会跟着变
                 val urls = clips.map { it.url }.shuffled()
+                // v1.0.0.103：彻底去掉 HEAD 预探测。
+                // 真机运营商拦 HEAD 时，4 段各卡 6 秒 = 24 秒进度条纹丝不动，
+                // 这正是「看不到更新进度」和「中途自动退出更新状态」的直接来源。
+                // 完整性现在由 GET 自身长度 + MP4 box 链共同判定，不再需要 HEAD；
+                // 总量先用每段 12MB 的估值，下载中按 GET 声明长度逐步修正。
                 val sizes = LongArray(clips.size) { -1L }
-                for (i in clips.indices) {
-                    // v1.0.0.99：HEAD 只用来预估进度条的总大小，不再是「能否更新」的硬门槛。
-                    // v1.0.0.97 把 HEAD 长度当成放行的唯一依据（want > 0 才准换名），
-                    // 真机移动网络 / 运营商会拦截 HEAD 或让它超时，于是 want=-1，4 段全部判失败，
-                    // 整轮直接放弃——这就是「无法联网更新素材」的根因。
-                    // 现在每段只试一次、拿到就用、拿不到就算了，绝不因此放弃本轮。
-                    sizes[i] = try {
-                        // v1.0.0.102：超时收紧，弱网下最多几秒就进入下一段，
-                        // 避免连着 4 段 HEAD 卡住几十秒却一行进度都不刷。
-                        val c = URL(urls[i]).openConnection() as HttpURLConnection
-                        c.connectTimeout = 6000
-                        c.readTimeout = 6000
-                        c.requestMethod = "HEAD"
-                        c.setRequestProperty("User-Agent", "Mozilla/5.0")
-                        val n = c.contentLength.toLong()
-                        c.disconnect()
-                        if (n > 0) n else -1L
-                    } catch (_: Throwable) {
-                        -1L
-                    }
-                }
-                var total = 0L
-                for (i in sizes.indices) {
-                    total += if (sizes[i] > 0) sizes[i] else 12L * 1024 * 1024
-                }
+                var total = 12L * 1024 * 1024 * clips.size.toLong()
                 var done = 0L
                 var lastReport = 0L
                 // 进度也在后台节流，避免 64KB 一次回调把主线程队列塞满
@@ -281,6 +375,8 @@ object VideoLibraryUpdater {
                         lastReport = now
                         val d = done
                         val t = total
+                        snap = snap.copy(done = d, total = t, index = index)
+                        saveSnapshot(app, snap)
                         main.post { onProgress(d, t, index, clips.size) }
                     }
                 }
@@ -332,6 +428,11 @@ object VideoLibraryUpdater {
                             val lenOk = want > 0 && size >= COMPLETE_MIN_SIZE &&
                                     kotlin.math.abs(size - want) <= 4096L
                             ok = lenOk || looksLikeCompleteMp4(tmp)
+                            // 拿到 GET 声明长度就把这一段的总量估值换成实测值，百分比越刷越准
+                            if (ok && getLen > 0) {
+                                total = total - 12L * 1024 * 1024 + getLen
+                                if (total < done) total = done
+                            }
                         } catch (_: Throwable) {
                             ok = false
                         }
@@ -347,15 +448,19 @@ object VideoLibraryUpdater {
                     status("四段素材齐全，正在替换…")
                     // 原子换名：旧文件先退到 .bak，新文件再改名就位；
                     // 不用 copyTo，进程被杀也不会把正式文件写成半截。
-                    for (i in clips.indices) {
-                        val target = File(dir, clips[i].asset)
-                        val bak = File(dir, clips[i].asset + ".bak")
-                        val next = File(dir, clips[i].asset + ".new")
-                        if (bak.exists()) bak.delete()
-                        if (target.exists() && !target.renameTo(bak)) throw IOException("备份旧素材失败")
-                        if (!temps[i]!!.renameTo(next)) throw IOException("准备新素材失败")
-                        if (!next.renameTo(target)) throw IOException("替换素材失败")
-                        swapped[i] = true
+                    // v1.0.0.103：换名全过程持文件锁，播放页的 setVideoPath / assets 复制
+                    // 绝不会撞上这段窗口，消除「正在准备视频…」和退出时的 native 崩溃竞态。
+                    VideoFileLock.with {
+                        for (i in clips.indices) {
+                            val target = File(dir, clips[i].asset)
+                            val bak = File(dir, clips[i].asset + ".bak")
+                            val next = File(dir, clips[i].asset + ".new")
+                            if (bak.exists()) bak.delete()
+                            if (target.exists() && !target.renameTo(bak)) throw IOException("备份旧素材失败")
+                            if (!temps[i]!!.renameTo(next)) throw IOException("准备新素材失败")
+                            if (!next.renameTo(target)) throw IOException("替换素材失败")
+                            swapped[i] = true
+                        }
                     }
                     // 全部换完才改字幕映射，视频和字幕不会错位
                     for (i in clips.indices) {
@@ -412,6 +517,7 @@ object VideoLibraryUpdater {
                     status("更新未完成，已保留原素材")
                 }
                 busy.set(false)
+                saveSnapshot(app, snap.copy(running = false, status = ""))
             }
             main.post { onDone(resultOk, resultMsg) }
         }.apply {
@@ -850,17 +956,17 @@ class VideoTimerActivity : Activity() {
      * 现在：① 更新进行中一律不复制（返回 null，本段不加入队列，下轮再来）；
      * ② 目标已是完整版（>=4MB）直接用；③ 复制写到临时文件再原子改名，不留半截正式文件。
      */
-    private fun copyAssetIfNeeded(clip: TimerVideoClips.Clip): File? {
+    private fun copyAssetIfNeeded(clip: TimerVideoClips.Clip): File? = VideoFileLock.with {
         val dir = File(filesDir, "timer_videos")
-        if (!dir.exists() && !dir.mkdirs()) return null
+        if (!dir.exists() && !dir.mkdirs()) return@with null
         val target = File(dir, clip.asset)
         // v1.0.0.102：关键顺序——先看本地已有文件，再看 busy。
         // 旧版一进来就判 busy 返回 null，更新期间哪怕四段素材都在磁盘上，
         // 播放页也一段都拿不到，一直卡在「正在准备视频…」，看起来就是播放失败。
-        if (target.exists() && target.length() > 1024L) return target
-        if (VideoLibraryUpdater.isBusy()) return null
+        if (target.exists() && target.length() > 1024L) return@with target
+        if (VideoLibraryUpdater.isBusy()) return@with null
         val tmp = File(dir, clip.asset + ".builtin")
-        return try {
+        try {
             if (tmp.exists()) tmp.delete()
             assets.open("timer_videos/${clip.asset}").use { input ->
                 FileOutputStream(tmp).use { out ->
@@ -868,7 +974,7 @@ class VideoTimerActivity : Activity() {
                     while (true) {
                         val n = input.read(buf)
                         if (n < 0) break
-                        if (cancelled.get() || VideoLibraryUpdater.isBusy()) return null
+                        if (cancelled.get() || VideoLibraryUpdater.isBusy()) return@with null
                         out.write(buf, 0, n)
                     }
                 }
@@ -877,7 +983,7 @@ class VideoTimerActivity : Activity() {
                 // 更新线程刚好把完整版换上来了：以现存的正式文件为准
                 if (target.exists() && target.length() > 1024L) target else null
             } else if (target.length() > 1024L) target else null
-        } catch (e: IOException) {
+        } catch (_: Throwable) {
             null
         }
     }
@@ -921,13 +1027,17 @@ class VideoTimerActivity : Activity() {
             p
         } else 0
         try {
-            // 更新换名窗口里旧 File 对象可能已不存在，重新按文件名取当前实际文件
-            val path = if (next.file.exists()) next.file.absolutePath else {
-                val fresh = File(filesDir, "timer_videos/${next.clip.asset}")
-                if (fresh.exists() && fresh.length() > 1024L) fresh.absolutePath
-                else next.file.absolutePath
+            // v1.0.0.103：取路径 + 交给 MediaPlayer 打开必须在同一把锁内完成，
+            // 否则更新线程刚好把文件改名，播放器就会打开一个不存在的路径。
+            VideoFileLock.with {
+                // 更新换名窗口里旧 File 对象可能已不存在，重新按文件名取当前实际文件
+                val path = if (next.file.exists()) next.file.absolutePath else {
+                    val fresh = File(filesDir, "timer_videos/${next.clip.asset}")
+                    if (fresh.exists() && fresh.length() > 1024L) fresh.absolutePath
+                    else next.file.absolutePath
+                }
+                videoView.setVideoPath(path)
             }
-            videoView.setVideoPath(path)
         } catch (_: Throwable) {
             // 文件正被换名：这段放回队尾稍后重试，绝不让画面停在「正在准备视频…」
             try { queue.offer(next) } catch (_: Throwable) {}
@@ -998,34 +1108,41 @@ class VideoTimerActivity : Activity() {
             super.onDestroy()
             return
         }
-        // v1.0.0.97：销毁顺序——先置位挡回调、撤销定时器、断开底层 MediaPlayer 引用，
-        // 再保存续播（只读 tick 缓存的位置）、停播放器。任何一步都不让已释放播放器接到调用。
-        handler.removeCallbacks(tick)
-        // v1.0.0.102：一并撤掉 playNext 的延迟重试，退出后不再有回调摸播放器
-        handler.removeCallbacksAndMessages(null)
-        cancelled.set(true)
+        // v1.0.0.103：整个退出路径兜住 Throwable。
+        // 之前每一小步各自 catch，但 clearFlags / super.onDestroy 等仍可能抛异常冲出生命周期；
+        // 只要有任何异常从 onDestroy 逃逸，Android 就把整个进程杀掉——这就是反复修不掉的「退出闪退」。
         try {
-            videoView.setOnPreparedListener(null)
-            videoView.setOnErrorListener(null)
-            videoView.setOnCompletionListener(null)
-        } catch (_: Throwable) {}
-        // 先把引用摘掉：applySpeed / prepared 回调即便排队也拿不到播放器了
-        val mp = mediaPlayer
-        mediaPlayer = null
-        try {
-            mp?.setOnPreparedListener(null)
-            mp?.setOnCompletionListener(null)
-            mp?.setOnErrorListener(null)
-        } catch (_: Throwable) {}
-        saveProgress()
-        prepThread?.interrupt()
-        // v1.0.0.99：先 pause 让 MediaPlayer 从播放态降下来再 stopPlayback，
-        // 直接对正在解码/seek 的播放器 stop，部分机型 native 层会崩（catch 不住）。
-        try { videoView.pause() } catch (_: Throwable) {}
-        try {
-            videoView.stopPlayback()
-        } catch (_: Throwable) {}
-        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        super.onDestroy()
+            handler.removeCallbacks(tick)
+            // 一并撤掉 playNext 的延迟重试，退出后不再有回调摸播放器
+            handler.removeCallbacksAndMessages(null)
+            cancelled.set(true)
+            if (::videoView.isInitialized) {
+                try {
+                    videoView.setOnPreparedListener(null)
+                    videoView.setOnErrorListener(null)
+                    videoView.setOnCompletionListener(null)
+                } catch (_: Throwable) {}
+            }
+            // 先把引用摘掉：applySpeed / prepared 回调即便排队也拿不到播放器了
+            val mp = mediaPlayer
+            mediaPlayer = null
+            try {
+                mp?.setOnPreparedListener(null)
+                mp?.setOnCompletionListener(null)
+                mp?.setOnErrorListener(null)
+            } catch (_: Throwable) {}
+            saveProgress()
+            prepThread?.interrupt()
+            if (::videoView.isInitialized) {
+                // 先 pause 让 MediaPlayer 从解码态降下来再 stopPlayback
+                try { videoView.pause() } catch (_: Throwable) {}
+                try { videoView.stopPlayback() } catch (_: Throwable) {}
+            }
+        } catch (_: Throwable) {
+            // 退出途中的任何异常一律吞掉，绝不让生命周期方法带着异常返回
+        } finally {
+            try { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) } catch (_: Throwable) {}
+            super.onDestroy()
+        }
     }
 }
