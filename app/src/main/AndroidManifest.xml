@@ -71,15 +71,14 @@
             android:showWhenLocked="true"
             android:turnScreenOn="true" />
 
-        <!-- 锁屏通知常亮页：挂在锁屏之上的全透明页，只为按住屏幕（FLAG_KEEP_SCREEN_ON 只认 Activity）。
-             独占一个任务、不进最近任务；不抢焦点、不拦触摸，锁屏照常能划能点。 -->
+        <!-- 锁屏常亮历史兼容页：v1.0.0.112 起服务不再在锁屏上拉起它，也不带 showWhenLocked，
+             避免部分 ROM 上 Keyguard 不绘制（点亮只剩状态栏黑屏）。仅为老数据兼容保留。 -->
         <activity
             android:name=".LockKeepActivity"
             android:exported="false"
             android:excludeFromRecents="true"
             android:launchMode="singleInstance"
             android:taskAffinity="com.baigao.countdown.lockkeep"
-            android:showWhenLocked="true"
             android:theme="@style/LockKeepTheme" />
 
         <!-- 悬浮倒计时前台服务：specialUse 子类型说明必须作为 <service> 的子元素，
