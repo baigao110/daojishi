@@ -23,10 +23,15 @@ so you only need to glance at it to check how much time is left.
 
 ---
 
-## Current Version & Recent Updates (v1.0.0.109)
+## Current Version & Recent Updates (v1.0.0.110)
 
-> Latest version: **v1.0.0.109** (versionCode 244). Download the latest APK from
+> Latest version: **v1.0.0.110** (versionCode 245). Download the latest APK from
 > [Releases](https://github.com/baigao110/daojishi/releases/latest) and install directly.
+
+What changed in v1.0.0.110:
+
+- **Countdowns keep ticking while the update prompt is shown**: fixed "when the update/download prompt appears, every countdown in the UI stops ticking". The prompt is a translucent page, so the main screen is merely paused and still visible behind the dim overlay — the tick timer used to stop exactly at that pause, freezing the numbers. The timer now stops only when you truly leave the screen (go home / get fully covered), so countdowns keep running while the prompt is up, and don't double-speed when you return.
+- **Tapping outside the prompt no longer closes it**: avoids accidentally dismissing the update reminder. Close it only through the explicit buttons — "Later" / "Ignore this version" / "Update now" on the prompt, or "Cancel download" on the download page.
 
 What changed in v1.0.0.109:
 
