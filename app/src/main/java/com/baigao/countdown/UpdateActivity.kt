@@ -47,8 +47,9 @@ class UpdateActivity : Activity() {
         val dm = resources.displayMetrics
         val root = FrameLayout(this)
         root.setBackgroundColor(DIM)
-        // 点空白处 = 「稍后再说」
-        root.setOnClickListener { finish() }
+        // v1.0.0.110：点框外不再关闭提示页 —— 避免误触把更新提示关掉。
+        // 关闭只走明确的按钮：提示页「等会儿再说 / 这次先忽略 / 马上更新」，
+        // 下载页「取消下载」。卡片本身仍吃掉点击，不往下穿透。
 
         val sizeText = UpdateManager.sizeLabel(info.apkSize)
         card = UpdateManager.buildStyledCard(
