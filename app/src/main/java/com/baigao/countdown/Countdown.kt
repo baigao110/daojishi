@@ -124,6 +124,10 @@ object BuiltIn {
     // 只末尾追加，编号不回收；与「今年倒计时」同款滚动路数，归零自动跳下一年。
     const val CHUXI = 107
     const val SPRING_FESTIVAL = 108
+    // ---- v1.0.0.108：每周三晚上8点倒计时（编号只能末尾追加，绝不回收）----
+    // 与「每周倒计时」同款周期滚动：目标为「本周三 20:00」（本周三没到就今晚 8 点，
+    // 过了就下周三 20:00），归零那一帧系统自己推到下一周，卡片 / 悬浮窗与其它内置项同款。
+    const val WEDNESDAY_20 = 109
 
     /** 是不是二十四节气档（2026 / 2027 共 48 档）。 */
     fun isJieqi(type: Int): Boolean = type in JIEQI_2026_FIRST..JIEQI_2027_LAST
@@ -367,6 +371,23 @@ object BuiltIn {
     }
 
     /**
+     * v1.0.0.108：本周三 20:00 的目标时刻（本地时区，和用户选的时间一致）。
+     * 今天周三且还没到 8 点 → 今晚 8 点；否则顺延到下周周三 20:00。
+     * 归零的那一帧由 fixedTargetMillis 每帧重算，自动进下一周，不会停在 0。
+     */
+    private fun wednesday20NextMillis(now: Long): Long {
+        val cal = Calendar.getInstance()
+        cal.firstDayOfWeek = Calendar.MONDAY
+        cal.set(Calendar.DAY_OF_WEEK, Calendar.WEDNESDAY)
+        cal.set(Calendar.HOUR_OF_DAY, 20)
+        cal.set(Calendar.MINUTE, 0)
+        cal.set(Calendar.SECOND, 0)
+        cal.set(Calendar.MILLISECOND, 0)
+        if (cal.timeInMillis <= now) cal.add(Calendar.DAY_OF_MONTH, 7)
+        return cal.timeInMillis
+    }
+
+    /**
      * 固定目标时间的内置项（不随日期滚动）：返回 epoch 毫秒；滚动型内置项返回 null。
      * 按本地时区构造，与用户在日期时间选择器里选到的时刻一致；秒 / 毫秒恒为 0，
      * 保证与列表中其它倒计时一样对齐整秒，走秒完全同步。
@@ -378,6 +399,8 @@ object BuiltIn {
         if (isJieqi(type)) return jieqiNextMillis(type, System.currentTimeMillis())
         // v1.0.0.67（208）：除夕 / 春节初一与「今年倒计时」同款 —— 归零自动把目标推到下一年。
         if (isLunarNewYear(type)) return lunarNewYearNextMillis(type, System.currentTimeMillis())
+        // v1.0.0.108：每周三晚上8点，取「当前时刻之后最近的一个周三 20:00」，归零自动进下一周。
+        if (type == WEDNESDAY_20) return wednesday20NextMillis(System.currentTimeMillis())
         val cal = Calendar.getInstance()
         cal.clear()
         when (type) {
@@ -460,6 +483,7 @@ object BuiltIn {
         HUADU_21 -> "华都云境悦府21日星期三倒计时"
         HUADU_28 -> "华都云境悦府28日星期三倒计时"
         WEEK -> "每周倒计时"
+        WEDNESDAY_20 -> "每周三晚上8点倒计时"
         HOUR -> "每小时倒计时"
         HALF_HOUR -> "每半小时倒计时"
         MINUTE -> "每分钟倒计时"
@@ -575,6 +599,7 @@ data class Countdown(
     fun isPeriodicBuiltIn(): Boolean = builtIn in intArrayOf(
         BuiltIn.MINUTE, BuiltIn.FIVE_MIN, BuiltIn.TEN_MIN, BuiltIn.HALF_HOUR,
         BuiltIn.HOUR, BuiltIn.DAY, BuiltIn.WEEK, BuiltIn.MONTH,
+        BuiltIn.WEDNESDAY_20,  // v1.0.0.108：每周三晚上8点，与每周同脉（归零自动进下一周）
         BuiltIn.YEAR,  // v165：今年倒计时与每小时同脉（归零自动进下一年），不给换音入口
         BuiltIn.CHUXI, BuiltIn.SPRING_FESTIVAL,  // v208：除夕 / 春节初一与今年同款，不给换音入口
         BuiltIn.DOUBLE_11  // 双11（已退役）；双12 自 203 起是固定目标，可按固定档挑提示音
@@ -903,6 +928,9 @@ data class Countdown(
             }
             BuiltIn.DAY -> "距离${month}月${day}日${midnight}结束"
             BuiltIn.WEEK -> "距离${month}月${day}日${midnight}结束"
+            // v1.0.0.108：目标是周三 20:00，按用户偏好的 12/24 小时制显示钟点
+            BuiltIn.WEDNESDAY_20 ->
+                "距离${month}月${day}日${TimeFormatPref.clockText(20, use24Hour)}结束"
             BuiltIn.MONTH -> "距离${month}月1日${midnight}结束"
             BuiltIn.YEAR, BuiltIn.DOUBLE_11, BuiltIn.DOUBLE_12 ->
                 "距离${month}月${day}日${midnight}结束"
@@ -1036,7 +1064,7 @@ object CountdownFormatter {
             // 与每 5 / 10 分钟、每半小时、每 2~9 分钟一个写法；
             // 当日倒计时（最多 24 小时）「时」有数，仍归上面那一档走「时分秒」。
             if (mode == 0 || mode == 4) MODE_MINUTE_SECOND else mode
-        BuiltIn.WEEK, BuiltIn.MONTH, BuiltIn.HUADU, BuiltIn.GTA6, BuiltIn.HUADU_20, BuiltIn.HUADU_21, BuiltIn.HUADU_28, BuiltIn.HUADU_15, BuiltIn.HUADU_16, BuiltIn.HUADU_17, BuiltIn.HUADU_18, BuiltIn.HUADU_19, BuiltIn.HUADU_12, BuiltIn.HUADU_13, BuiltIn.HUADU_14, BuiltIn.YEAR, BuiltIn.CHUXI, BuiltIn.SPRING_FESTIVAL, BuiltIn.DOUBLE_11, BuiltIn.DOUBLE_12, BuiltIn.HUADU_BUY, BuiltIn.NOV22, BuiltIn.NOV22_1330 ->
+        BuiltIn.WEEK, BuiltIn.MONTH, BuiltIn.HUADU, BuiltIn.GTA6, BuiltIn.HUADU_20, BuiltIn.HUADU_21, BuiltIn.HUADU_28, BuiltIn.HUADU_15, BuiltIn.HUADU_16, BuiltIn.HUADU_17, BuiltIn.HUADU_18, BuiltIn.HUADU_19, BuiltIn.HUADU_12, BuiltIn.HUADU_13, BuiltIn.HUADU_14, BuiltIn.YEAR, BuiltIn.CHUXI, BuiltIn.SPRING_FESTIVAL, BuiltIn.DOUBLE_11, BuiltIn.DOUBLE_12, BuiltIn.HUADU_BUY, BuiltIn.NOV22, BuiltIn.NOV22_1330, BuiltIn.WEDNESDAY_20 ->
             // 标准模式 → 天时分秒模式；v208：除夕 / 春节初一与今年倒计时同款；v160 起「周模式 9 / 周天时分秒模式 10」原样放行
             if (mode == 0) 6 else mode
         else -> {
