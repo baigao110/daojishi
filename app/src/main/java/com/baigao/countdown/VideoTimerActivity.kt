@@ -528,7 +528,9 @@ object VideoLibraryUpdater {
                     var okCount = 0
                     var failCount = 0
                     for ((idx, clip) in order.withIndex()) {
-                        status("正在下载第 ${idx + 1}/${order.size} 段：${clip.title}（已就绪 ${ready + okCount}/${clips.size}）")
+                        // v1.0.0.107：段号只保留一组全局口径（共 39 段），不再把
+                        // 「本次队列第几段 /36」和「全局已就绪 /39」两套分母挤在一行
+                        status("已就绪 ${ready + okCount}/${clips.size} 段 · 正在下载《${clip.title}》")
                         val target = File(dir, clip.asset)
                         val tmp = File(dir, clip.asset + ".download")
                         val need = clip.megabytes * 1024L * 1024L
@@ -582,7 +584,7 @@ object VideoLibraryUpdater {
                         if (!ok) {
                             try { if (tmp.exists()) tmp.delete() } catch (_: Throwable) {}
                             failCount++
-                            status("第 ${idx + 1}/${order.size} 段下载失败，已跳过《${clip.title}》")
+                            status("《${clip.title}》下载失败，已跳过（已就绪 ${ready + okCount}/${clips.size} 段）")
                             report(idx + 1, true)
                             continue
                         }
