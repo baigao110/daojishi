@@ -850,6 +850,10 @@ class MainActivity : Activity() {
         } catch (e: Throwable) {
             android.util.Log.w("MainActivity", "registerReceiver: ${e.message}")
         }
+        // v1.0.0.110：先撤再排，保证队列里只有一个 tick。
+        // 半透明提示页（UpdateActivity）盖上来只触发 onPause、不触发 onStop，
+        // 走秒仍在跑；返回时 onResume 会再进来，不撤旧的可能排进两条导致双倍速走秒。
+        tickHandler.removeCallbacks(tickRunnable)
         tickHandler.post(tickRunnable)
         startMsTick()
         // 首次使用（或权限缺失且存在可见倒计时时）引导开启悬浮窗权限；
@@ -873,11 +877,21 @@ class MainActivity : Activity() {
         } catch (e: Throwable) {
             // 未注册时忽略
         }
-        tickHandler.removeCallbacks(tickRunnable)
-        stopMsTick()
+        // v1.0.0.110：走秒不停在 onPause。更新提示页是半透明 Activity，盖上来时
+        // 本页只走 onPause、不 onStop，人还能透过遮罩看到列表 —— 这时倒计时必须照常走秒。
+        // 真正的停表挪到 onStop（离开 App / 被不透明页面完全盖住）再做。
         // 离开前台就清掉常亮 Flag，避免关掉开关后 Flag 残留在已暂停的窗口上
         ScreenKeepOn.onPause(this)
         super.onPause()
+    }
+
+    override fun onStop() {
+        // v1.0.0.110：第一次真正不可见时才停表。此前在 onPause 停，
+        // 导致半透明更新提示页弹出时主界面倒计时被冻住（透过遮罩能看到数字不动）。
+        tickHandler.removeCallbacks(tickRunnable)
+        stopMsTick()
+        super.onStop()
+        // 回到前台 onResume 会重新 post / startMsTick，不用在这里恢复。
     }
 
     @Suppress("DEPRECATION")
