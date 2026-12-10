@@ -23,16 +23,21 @@ so you only need to glance at it to check how much time is left.
 
 ---
 
-## Current Version & Recent Updates (v1.0.0.112)
+## Current Version & Recent Updates (v1.0.0.113)
 
-> Latest version: **v1.0.0.112** (versionCode 247). Download the latest APK from
+> Latest version: **v1.0.0.113** (versionCode 248). Download the latest APK from
 > [Releases](https://github.com/baigao110/daojishi/releases/latest) and install directly.
+
+What changed in v1.0.0.113:
+
+- **All seven theme colors are now soft**: cyan, green, magenta, yellow, orange, red and gold have been replaced with low-saturation, easy-on-the-eye tones. The names stay the same. UI cards, the floating-window drawer, the floating countdown and the lock-screen notification all share this palette and update together.
+- **Old colors migrate automatically**: you don't need to re-pick colors after upgrading. Saved bright colors are mapped to the new soft tone at the same position when settings are read, so "cyan" is still cyan — just no longer harsh.
 
 What changed in v1.0.0.112:
 
 - **No more black lock screen on wake**: fixed "after expanding a floating countdown, every time you lock and wake the screen only the time/signal row is lit and everything below is black". v109 shrank the screen-on helper page to a 1dp corner window, but it still carried `showWhenLocked` and was still launched on wake, so some ROMs kept breaking Keyguard drawing. The service no longer starts any page over the lock screen; screen-on is now handled only by the foreground-service wake lock and the floating-window keep-screen-on flag, leaving the lock screen, notifications and clock to draw normally.
 
-What changed in v1.0.0.110:
+Earlier in v1.0.0.110:
 
 - **Countdowns keep ticking while the update prompt is shown**: fixed "when the update/download prompt appears, every countdown in the UI stops ticking". The prompt is a translucent page, so the main screen is merely paused and still visible behind the dim overlay — the tick timer used to stop exactly at that pause, freezing the numbers. The timer now stops only when you truly leave the screen (go home / get fully covered), so countdowns keep running while the prompt is up, and don't double-speed when you return.
 - **Tapping outside the prompt no longer closes it**: avoids accidentally dismissing the update reminder. Close it only through the explicit buttons — "Later" / "Ignore this version" / "Update now" on the prompt, or "Cancel download" on the download page.
