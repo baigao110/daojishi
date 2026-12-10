@@ -9,9 +9,11 @@ import android.os.Looper
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import android.widget.VideoView
@@ -722,6 +724,11 @@ class VideoTimerActivity : Activity() {
     private lateinit var loadingTv: TextView
     private lateinit var playPauseBtn: Button
     private lateinit var speedBtn: Button
+    // v1.0.0.116：视频滑动进度条 + 拖动时浮出的「当前 / 总进度」提示
+    private lateinit var seekBar: SeekBar
+    private lateinit var seekTimeTv: TextView
+    private var seeking = false          // 手指是否正按在进度条上（避免 tick 与拖动打架）
+    private var seekDuration = 0         // 当前视频段总时长（毫秒）
     private var mediaPlayer: MediaPlayer? = null
     private var speed = 1f
     private var userPaused = false
@@ -758,6 +765,12 @@ class VideoTimerActivity : Activity() {
             progressTv.text = "${clock(played)} / ${clock(totalMillis)}"
             // 播放器存活时顺手缓存位置，供退出时续播使用，避免退出路径再读播放器
             lastKnownPosition = try { videoView.currentPosition } catch (_: Throwable) { lastKnownPosition }
+            // v1.0.0.116：拖动进度条时别用 tick 回写 progress，否则会跟手指打架
+            if (!seeking && ::seekBar.isInitialized && seekDuration > 0) {
+                try {
+                    seekBar.progress = lastKnownPosition.coerceIn(0, seekDuration)
+                } catch (_: Throwable) {}
+            }
             updateSubtitle()
             // 100ms 一刷：2 倍速时也能把每个字的点亮时机跟住语音
             handler.postDelayed(this, 100L)
@@ -794,6 +807,8 @@ class VideoTimerActivity : Activity() {
         titleTv = findViewById(R.id.timerVideoTitle)
         subtitleTv = findViewById(R.id.timerVideoSubtitle)
         loadingTv = findViewById(R.id.timerVideoLoading)
+        seekBar = findViewById(R.id.timerVideoSeekBar)
+        seekTimeTv = findViewById(R.id.timerVideoSeekTime)
 
         progressTv.text = "${clock(0L)} / ${clock(totalMillis)}"
         titleTv.text = "$timerTitle · 随机相声 / 小品"
@@ -819,20 +834,43 @@ class VideoTimerActivity : Activity() {
                 else videoView.seekTo(p)
             } catch (_: Throwable) {}
         }
-        playPauseBtn.setOnClickListener {
-            if (destroyed.get() || isFinishing) return@setOnClickListener
-            try {
-                if (videoView.isPlaying) {
-                    videoView.pause()
-                    userPaused = true
-                    playPauseBtn.text = "继续"
-                } else {
-                    videoView.start()
-                    userPaused = false
-                    playPauseBtn.text = "暂停"
-                }
-            } catch (_: Throwable) {}
+        // v1.0.0.116：「暂停 / 继续」抽成方法，控制条按钮与「点击视频画面」共用同一套
+        playPauseBtn.setOnClickListener { togglePlayPause() }
+        // 点击视频画面：暂停；再点：继续。用触摸监听而非 OnClickListener，
+        // 因为 VideoView 内部会消费点击；只认 ACTION_UP 且短按（排除滑动误触）。
+        videoView.setOnTouchListener { _, event ->
+            if (event.action == MotionEvent.ACTION_UP &&
+                event.eventTime - event.downTime < 600L
+            ) {
+                togglePlayPause()
+            }
+            true // 自己消费掉，避免 VideoView 默认行为弹出系统控件
         }
+        // v1.0.0.116：滑动进度条 —— 拖动时实时显示「当前 / 总进度」，松手 seek 过去并隐藏提示
+        seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser || destroyed.get() || isFinishing) return
+                seekTimeTv.text = "${videoClock(progress.toLong())} / ${videoClock(seekDuration.toLong())}"
+            }
+
+            override fun onStartTrackingTouch(sb: SeekBar?) {
+                seeking = true
+                seekTimeTv.visibility = View.VISIBLE
+                val pos = try { videoView.currentPosition } catch (_: Throwable) { 0 }
+                seekTimeTv.text = "${videoClock(pos.toLong())} / ${videoClock(seekDuration.toLong())}"
+            }
+
+            override fun onStopTrackingTouch(sb: SeekBar?) {
+                seeking = false
+                seekTimeTv.visibility = View.GONE
+                if (destroyed.get() || isFinishing) return
+                try {
+                    val target = (sb?.progress ?: 0).coerceIn(0, seekDuration)
+                    videoView.seekTo(target)
+                    lastKnownPosition = target
+                } catch (_: Throwable) {}
+            }
+        })
         speedBtn.setOnClickListener {
             if (destroyed.get() || isFinishing) return@setOnClickListener
             speed = when (speed) {
@@ -854,6 +892,14 @@ class VideoTimerActivity : Activity() {
                 emptyQueueRetries = 0
                 loadingTv.visibility = View.GONE
                 everPlayed = true
+                // v1.0.0.116：每段视频时长不同，就绪后把进度条 max 设成当前段总长
+                seekDuration = try { videoView.duration } catch (_: Throwable) { 0 }
+                if (seekDuration > 0) {
+                    seekBar.max = seekDuration
+                    seekBar.progress = try {
+                        videoView.currentPosition.coerceIn(0, seekDuration)
+                    } catch (_: Throwable) { 0 }
+                }
                 // 选「继续播放」时从上次的秒数接上，只接一次
                 if (pendingSeek > 0) {
                     try {
@@ -903,6 +949,35 @@ class VideoTimerActivity : Activity() {
             mediaPlayer?.let { mp -> mp.playbackParams = mp.playbackParams.setSpeed(speed) }
         } catch (_: Throwable) {
         }
+    }
+
+    /**
+     * v1.0.0.116：「暂停 / 继续」切换 —— 控制条按钮与「点击视频画面」共用。
+     * 同步 userPaused（决定 prepared 后是播还是停）与按钮文字。
+     */
+    private fun togglePlayPause() {
+        if (destroyed.get() || isFinishing || isDestroyed) return
+        try {
+            if (videoView.isPlaying) {
+                videoView.pause()
+                userPaused = true
+                playPauseBtn.text = "继续"
+            } else {
+                videoView.start()
+                userPaused = false
+                playPauseBtn.text = "暂停"
+            }
+        } catch (_: Throwable) {}
+    }
+
+    /** v1.0.0.116：进度条上的「当前 / 总进度」按视频段时长显示，统一 HH:MM:SS / MM:SS。 */
+    private fun videoClock(ms: Long): String {
+        val sec = (ms / 1000L).coerceAtLeast(0L)
+        val h = sec / 3600L
+        val m = (sec % 3600L) / 60L
+        val s = sec % 60L
+        return if (h > 0) String.format("%d:%02d:%02d", h, m, s)
+               else String.format("%02d:%02d", m, s)
     }
 
     /**
@@ -1146,6 +1221,15 @@ class VideoTimerActivity : Activity() {
         emptyQueueRetries = 0
         currentClip = next.clip
         currentCues = next.cues
+        // v1.0.0.116：切段先把进度条归零、收起拖动提示；新段时长在 prepared 里重设
+        if (::seekBar.isInitialized) {
+            try {
+                seeking = false
+                seekDuration = 0
+                seekBar.progress = 0
+                seekTimeTv.visibility = View.GONE
+            } catch (_: Throwable) {}
+        }
         // v1.0.0.105：只有真有语音时间轴的段才标注逐字字幕，其余完整段不套错字幕
         val subtitleTag = if (next.cues.isEmpty()) "" else "（逐字中文字幕）"
         titleTv.text = "$timerTitle · ${next.clip.title}$subtitleTag"
