@@ -2928,7 +2928,8 @@ class MainActivity : Activity() {
             val c = bound ?: return
             c.refreshBuiltInTarget() // 内置项先对齐目标时间，保证「目标:」行显示的是当前周期
             titleTv.text = c.title
-            titleTv.setTextColor(c.customColorArgb)
+            // v115：名称文字用提亮色（柔色在深色玻璃卡上偏暗、看不清），倒计时数字仍用柔色
+            titleTv.setTextColor(ThemeColors.titleColorOf(c.customColorArgb))
             subTv.text = "目标： " + TargetTimeText.full(c.targetTime) +
                     " | " + CountdownFormatter.modeName(c.displayMode, c.builtIn)
             lastTimeText = c.remainingText(now)
