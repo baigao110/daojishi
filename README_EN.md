@@ -30,7 +30,7 @@ so you only need to glance at it to check how much time is left.
 
 What changed in v1.0.0.117:
 
-- **Chinese subtitles on every video**: the bottom subtitle area now shows Chinese text for **every** video. The 8 segments with a real speech timeline (cross-talks "要条件", "我的儿子", "两个弄潮儿", skit "狗不理包子", etc.) keep their word-by-word highlighted subtitles synced to the speaker; the rest of the full-length segments have no speech timeline, so they now **persistently show the current show's title** (e.g. "相声《我的儿子》") instead of being blank. Just install over the existing version.
+- **Word-by-word Chinese subtitles on every video**: all 39 crosstalk / sketch clips now have **real spoken-line subtitles**. The original 8 clips keep their own speech timelines; the other 35 full-length clips were transcribed from their own audio into millisecond-level timelines, with word-by-word highlighting synced to the voice. Clips downloaded after an online update also load their own matching subtitles instead of showing the show title as a fake caption, and one clip's timeline is never reused for another. Just install over the existing version.
 
 What changed in v1.0.0.116:
 
