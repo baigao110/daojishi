@@ -75,66 +75,99 @@
         android:shadowDy="1"
         android:shadowRadius="3" />
 
-    <!-- v1.0.0.88：本地播放控制条 —— 快退 15 秒 / 暂停继续 / 快进 15 秒 / 倍速 -->
+    <!-- v1.0.0.88：本地播放控制条 —— 快退 15 秒 / 暂停继续 / 快进 15 秒 / 倍速
+         v1.0.0.116：顶部加滑动进度条；拖动时浮出「当前进度 / 总进度」，松手即隐藏。 -->
     <LinearLayout
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|center_horizontal"
         android:layout_marginBottom="86dp"
         android:background="@drawable/glass_card_strong"
-        android:orientation="horizontal"
-        android:padding="6dp">
+        android:orientation="vertical"
+        android:padding="8dp">
 
-        <Button
-            android:id="@+id/timerVideoRewind"
+        <!-- 拖动进度条时实时显示的 当前进度 / 总进度（视频本体时长），松手隐藏 -->
+        <TextView
+            android:id="@+id/timerVideoSeekTime"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:background="@drawable/glass_chip"
-            android:minHeight="0dp"
-            android:minWidth="0dp"
-            android:padding="8dp"
-            android:text="快退15秒"
-            android:textColor="#FFEAF6FF"
-            android:textSize="12sp" />
+            android:layout_gravity="center_horizontal"
+            android:layout_marginBottom="2dp"
+            android:text="00:00 / 00:00"
+            android:textColor="#00FFFF"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
 
-        <Button
-            android:id="@+id/timerVideoPlayPause"
+        <!-- 视频播放进度：可拖动跳转，max 在播放器就绪后设为视频总时长 -->
+        <SeekBar
+            android:id="@+id/timerVideoSeekBar"
+            android:layout_width="280dp"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_horizontal"
+            android:max="1000"
+            android:progress="0"
+            android:progressTint="#00FFFF"
+            android:thumbTint="#00FFFF" />
+
+        <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="6dp"
-            android:background="@drawable/glass_chip"
-            android:minHeight="0dp"
-            android:minWidth="0dp"
-            android:padding="8dp"
-            android:text="暂停"
-            android:textColor="#FFEAF6FF"
-            android:textSize="12sp" />
+            android:layout_gravity="center_horizontal"
+            android:layout_marginTop="4dp"
+            android:orientation="horizontal">
 
-        <Button
-            android:id="@+id/timerVideoForward"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="6dp"
-            android:background="@drawable/glass_chip"
-            android:minHeight="0dp"
-            android:minWidth="0dp"
-            android:padding="8dp"
-            android:text="快进15秒"
-            android:textColor="#FFEAF6FF"
-            android:textSize="12sp" />
+            <Button
+                android:id="@+id/timerVideoRewind"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/glass_chip"
+                android:minHeight="0dp"
+                android:minWidth="0dp"
+                android:padding="8dp"
+                android:text="快退15秒"
+                android:textColor="#FFEAF6FF"
+                android:textSize="12sp" />
 
-        <Button
-            android:id="@+id/timerVideoSpeed"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="6dp"
-            android:background="@drawable/glass_chip"
-            android:minHeight="0dp"
-            android:minWidth="0dp"
-            android:padding="8dp"
-            android:text="倍速 1.0倍"
-            android:textColor="#FFEAF6FF"
-            android:textSize="12sp" />
+            <Button
+                android:id="@+id/timerVideoPlayPause"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/glass_chip"
+                android:minHeight="0dp"
+                android:minWidth="0dp"
+                android:padding="8dp"
+                android:text="暂停"
+                android:textColor="#FFEAF6FF"
+                android:textSize="12sp" />
+
+            <Button
+                android:id="@+id/timerVideoForward"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/glass_chip"
+                android:minHeight="0dp"
+                android:minWidth="0dp"
+                android:padding="8dp"
+                android:text="快进15秒"
+                android:textColor="#FFEAF6FF"
+                android:textSize="12sp" />
+
+            <Button
+                android:id="@+id/timerVideoSpeed"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/glass_chip"
+                android:minHeight="0dp"
+                android:minWidth="0dp"
+                android:padding="8dp"
+                android:text="倍速 1.0倍"
+                android:textColor="#FFEAF6FF"
+                android:textSize="12sp" />
+        </LinearLayout>
     </LinearLayout>
 
     <!-- 下载 / 错误提示：下载完成后自动隐藏 -->
