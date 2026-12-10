@@ -7,18 +7,41 @@ import java.util.UUID
 /**
  * v156：倒计时文字的「主题颜色」色板 —— 编辑页那颗颜色下拉框、列表卡片上新增的
  * 「颜色」按钮两处共用同一份（颜色只写一处，免得两边各改一半）。
+ *
+ * v1.0.0.113：七种颜色全部换成低饱和、不刺眼的柔色；名字保持不变，
+ * 老数据里存着的旧亮色在读取时按同一位置映射过来，UI 卡片与悬浮窗一起变柔。
  */
 object ThemeColors {
-    /** 七种可选颜色（ARGB 高字节为不透明；别只写 6 位，否则整块直接变透明）。 */
+    /** 七种柔和色（ARGB 高字节为不透明；别只写 6 位，否则整块直接变透明）。 */
     val ARGS = intArrayOf(
+        0xFF82C7C2.toInt(), 0xFF91C6A6.toInt(), 0xFFC39BB5.toInt(),
+        0xFFD7C58A.toInt(), 0xFFD7A57B.toInt(), 0xFFCB8F8B.toInt(), 0xFFC9B47C.toInt()
+    )
+    val NAMES = arrayOf("青色", "绿色", "品红", "黄色", "橙色", "红色", "金色")
+
+    /** v113 之前那七种刺眼亮色，按同一顺序用于老数据迁移。 */
+    private val LEGACY_ARGS = intArrayOf(
         0xFF00FFFF.toInt(), 0xFF00FF00.toInt(), 0xFFFF00FF.toInt(),
         0xFFFFFF00.toInt(), 0xFFFF8000.toInt(), 0xFFFF0000.toInt(), 0xFFE8B94A.toInt()
     )
-    val NAMES = arrayOf("青色", "绿色", "品红", "黄色", "橙色", "红色", "金色")
-    /** 当前色值对应的名字（挑不到就退回第一种，按钮上永远有字）。 */
+
+    /**
+     * 把落盘的颜色规整到当前柔色板：
+     * 已经是柔色就原样返回；命中旧亮色按同一序号换成柔色；其它异常值退回默认柔青。
+     */
+    fun normalize(argb: Int): Int {
+        val i = ARGS.indexOfFirst { it == argb }
+        if (i >= 0) return ARGS[i]
+        val old = LEGACY_ARGS.indexOfFirst { it == argb }
+        return if (old >= 0) ARGS[old] else ARGS[0]
+    }
+
+    /** 当前色值对应的名字（兼容旧亮色，挑不到就退回第一种，按钮上永远有字）。 */
     fun nameOf(argb: Int): String {
         val i = ARGS.indexOfFirst { it == argb }
-        return if (i >= 0) NAMES[i] else NAMES[0]
+        if (i >= 0) return NAMES[i]
+        val old = LEGACY_ARGS.indexOfFirst { it == argb }
+        return if (old >= 0) NAMES[old] else NAMES[0]
     }
 }
 
@@ -563,7 +586,7 @@ data class Countdown(
     var id: String = UUID.randomUUID().toString(),
     var title: String = "",
     var targetTime: Long = 0L,                 // 目标时间，epoch 毫秒
-    var customColorArgb: Int = 0xFF00FFFF.toInt(), // 主题颜色（默认值：青色）
+    var customColorArgb: Int = ThemeColors.ARGS[0], // 主题颜色（默认值：柔青色）
     var displayMode: Int = 0,                  // 显示模式（见 CountdownFormatter.MODE_NAMES）
     var isVisible: Boolean = true,             // 是否在悬浮窗显示
     var remark: String = "",                   // 备注
