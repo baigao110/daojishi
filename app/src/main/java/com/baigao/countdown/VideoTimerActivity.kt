@@ -991,9 +991,9 @@ class VideoTimerActivity : Activity() {
         if (destroyed.get() || isFinishing || isDestroyed || currentClip == null) return
         val cues = currentCues
         if (cues.isEmpty()) {
-            // v1.0.0.117：没有语音时间轴的完整段，底部常驻显示片名（切段时已设好），这里只兜底保证可见
-            if (subtitleTv.text.isNullOrEmpty()) subtitleTv.text = currentClip?.title.orEmpty()
-            if (subtitleTv.visibility != View.VISIBLE) subtitleTv.visibility = View.VISIBLE
+            // v1.0.0.117：35 段完整素材都已配各自真实逐字字幕；这里只兜底隐藏，绝不拿片名冒充台词
+            subtitleTv.text = ""
+            subtitleTv.visibility = View.GONE
             return
         }
         val pos = try { videoView.currentPosition } catch (_: Throwable) { lastKnownPosition }
@@ -1239,15 +1239,9 @@ class VideoTimerActivity : Activity() {
         val subtitleTag = if (next.cues.isEmpty()) "" else "（逐字中文字幕）"
         titleTv.text = "$timerTitle · ${next.clip.title}$subtitleTag"
         lastSubtitleKey = ""
-        // v1.0.0.117：无语音时间轴的完整段，底部字幕区常驻显示片名作为中文字幕；
-        // 有真实语音时间轴的 8 段仍由 updateSubtitle() 逐字覆盖成台词
-        if (next.cues.isEmpty()) {
-            subtitleTv.text = next.clip.title
-            subtitleTv.visibility = View.VISIBLE
-        } else {
-            subtitleTv.visibility = View.GONE
-            subtitleTv.text = ""
-        }
+        // v1.0.0.117：35 段完整素材都有各自真实逐字台词字幕；切段先隐藏，等 updateSubtitle() 按时间轴显示
+        subtitleTv.visibility = View.GONE
+        subtitleTv.text = ""
         // 只有续播那一段需要从上次的位置接着放，之后切段都从头开始
         pendingSeek = if (next.clip.asset == resumeUrl && resumePos > 0) {
             val p = resumePos
