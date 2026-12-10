@@ -614,6 +614,7 @@ object TimerVideoSubtitles {
     )
 
     private const val LIB_PREFS = "timer_video_library"
+    private val ASSET_CACHE = HashMap<String, List<Cue>>()
 
     /** 联网更新成功后记下这条素材用的是哪套字幕，避免换片后字幕错位。 */
     fun rememberAsset(ctx: Context, asset: String, url: String) {
@@ -622,10 +623,46 @@ object TimerVideoSubtitles {
             .putString("subtitle_$asset", key).apply()
     }
 
+    /**
+     * v1.0.0.117：35 段完整相声/小品的逐字台词字幕保存在 assets/timer_subtitles/，
+     * 每段用各自真实音频识别出来的毫秒时间轴，绝不套用别的片段。
+     */
+    private fun assetCues(ctx: Context, key: String): List<Cue> {
+        synchronized(ASSET_CACHE) {
+            ASSET_CACHE[key]?.let { return it }
+        }
+        val name = if (key.endsWith(".mp4")) key.substring(0, key.length - 4) else key
+        val path = "timer_subtitles/$name.txt"
+        val cues = ArrayList<Cue>()
+        try {
+            ctx.assets.open(path).use { input ->
+                input.bufferedReader(Charsets.UTF_8).useLines { lines ->
+                    lines.forEach { line ->
+                        if (line.isBlank()) return@forEach
+                        val first = line.indexOf(',')
+                        val second = if (first >= 0) line.indexOf(',', first + 1) else -1
+                        if (first <= 0 || second <= first + 1) return@forEach
+                        val start = line.substring(0, first).toIntOrNull() ?: return@forEach
+                        val end = line.substring(first + 1, second).toIntOrNull() ?: return@forEach
+                        val text = line.substring(second + 1)
+                        if (text.isBlank()) return@forEach
+                        cues.add(c(start, if (end <= start) start + 1000 else end, text))
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+            return emptyList()
+        }
+        val result = cues.toList()
+        synchronized(ASSET_CACHE) { ASSET_CACHE[key] = result }
+        return result
+    }
+
     /** 当前本地文件对应的字幕时间轴；没更新过就用内置片段那套。 */
     fun cuesFor(ctx: Context, asset: String): List<Cue> {
         val key = ctx.getSharedPreferences(LIB_PREFS, Context.MODE_PRIVATE)
             .getString("subtitle_$asset", null) ?: asset
-        return CLIPS[key].orEmpty()
+        CLIPS[key]?.let { return it }
+        return assetCues(ctx, key)
     }
 }
