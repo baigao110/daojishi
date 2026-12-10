@@ -155,7 +155,8 @@ object LockScreenClock {
         // 展开态：与悬浮窗同一套玻璃卡（标题色 / 大号时间 / 模式 / 备注）
         val rv = RemoteViews(ctx.packageName, R.layout.notification_lock_clock)
         rv.setTextViewText(R.id.lockTitle, c.title)
-        rv.setTextColor(R.id.lockTitle, color)
+        // v115：标题用提亮色（柔色在锁屏深底上偏暗），时间数字仍用柔色
+        rv.setTextColor(R.id.lockTitle, ThemeColors.titleColorOf(color))
         rv.setTextViewText(R.id.lockTime, text)
         rv.setTextViewText(R.id.lockMode, CountdownFormatter.modeName(c.displayMode, c.builtIn) +
                 " | " + AnimStyle.name(c.animStyle))
