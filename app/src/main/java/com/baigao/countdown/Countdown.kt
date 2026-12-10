@@ -10,6 +10,10 @@ import java.util.UUID
  *
  * v1.0.0.113：七种颜色全部换成低饱和、不刺眼的柔色；名字保持不变，
  * 老数据里存着的旧亮色在读取时按同一位置映射过来，UI 卡片与悬浮窗一起变柔。
+ *
+ * v1.0.0.115：柔色直接当「名称文字」在深蓝黑玻璃卡上偏暗、看不清。新增一组
+ * 与 ARGS 一一对应、色相不变但明度提高的标题色，只用在名称/标题文字上；
+ * 倒计时数字仍用 ARGS 柔色（面积大、不刺眼），两处不再互相迁就。
  */
 object ThemeColors {
     /** 七种柔和色（ARGB 高字节为不透明；别只写 6 位，否则整块直接变透明）。 */
@@ -36,12 +40,37 @@ object ThemeColors {
         return if (old >= 0) ARGS[old] else ARGS[0]
     }
 
+    /**
+     * v1.0.0.115：标题（名称）文字专用提亮色，与 [ARGS] 一一对应、色相不变、明度提高。
+     * 只给「名称文字」用 —— 柔色在深蓝黑玻璃卡上偏暗，名称字号又小，容易看不清；
+     * 提亮后对比度上来了，但仍是低饱和色，不刺眼。倒计时数字继续用 [ARGS] 柔色。
+     *
+     * 提亮方法：把每路 RGB 朝白色按同一比例插值（这里 38%），保持色相与相对深浅。
+     */
+    val TITLE_ARGS = intArrayOf(
+        0xFFB3DEDA.toInt(), // 青：由 82C7C2 提亮
+        0xFFC2E0CD.toInt(), // 绿：由 91C6A6 提亮
+        0xFFDBC0D3.toInt(), // 品红：由 C39BB5 提亮
+        0xFFE8DDBA.toInt(), // 黄：由 D7C58A 提亮
+        0xFFEACDB5.toInt(), // 橙：由 D7A57B 提亮
+        0xFFE3B9B6.toInt(), // 红：由 CB8F8B 提亮
+        0xFFE1D5B2.toInt()  // 金：由 C9B47C 提亮
+    )
+
     /** 当前色值对应的名字（兼容旧亮色，挑不到就退回第一种，按钮上永远有字）。 */
     fun nameOf(argb: Int): String {
         val i = ARGS.indexOfFirst { it == argb }
         if (i >= 0) return NAMES[i]
         val old = LEGACY_ARGS.indexOfFirst { it == argb }
         return if (old >= 0) NAMES[old] else NAMES[0]
+    }
+
+    /** 名称文字用色：命中当前柔色 / 旧亮色都按同一序号返回提亮色，异常值退回第一种。 */
+    fun titleColorOf(argb: Int): Int {
+        val i = ARGS.indexOfFirst { it == argb }
+        if (i >= 0) return TITLE_ARGS[i]
+        val old = LEGACY_ARGS.indexOfFirst { it == argb }
+        return if (old >= 0) TITLE_ARGS[old] else TITLE_ARGS[0]
     }
 }
 
