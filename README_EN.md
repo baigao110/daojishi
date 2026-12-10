@@ -23,16 +23,20 @@ so you only need to glance at it to check how much time is left.
 
 ---
 
-## Current Version & Recent Updates (v1.0.0.115)
+## Current Version & Recent Updates (v1.0.0.116)
 
-> Latest version: **v1.0.0.115** (versionCode 249). Download the latest APK from
+> Latest version: **v1.0.0.116** (versionCode 250). Download the latest APK from
 > [Releases](https://github.com/baigao110/daojishi/releases/latest) and install directly.
+
+What changed in v1.0.0.116:
+
+- **Scrub the video timeline by hand**: ① the video playback page now has a **seek bar** at the bottom — while dragging it, a floating "current / total" label updates in real time (for the current video segment), and on release the video jumps to that position and the label disappears. Switching segments resets the bar to zero, while "resume playback" still continues from the saved second. ② **Tap the video to pause; tap again to resume**, fully in sync with the bottom "Pause / Resume" button. Just install over the existing version.
 
 What changed in v1.0.0.115:
 
 - **Countdown names are easy to read again**: fixed "the countdown name text is hard to read under the soft-color theme". In v113 the soft colors were used directly for the name text, which looked dim and washed out on the dark blue-black glass card at a small font size. The name / title text now uses a brighter version of the same hue — cyan, green, magenta, yellow, orange, red and gold are all clearly legible — while the large countdown digits keep the original soft tones (large area, still easy on the eyes). UI cards, the floating window and the lock-screen notification titles all update together. Just install over the existing version.
 
-What changed in v1.0.0.113:
+Earlier in v1.0.0.113:
 
 - **All seven theme colors are now soft**: cyan, green, magenta, yellow, orange, red and gold have been replaced with low-saturation, easy-on-the-eye tones. The names stay the same. UI cards, the floating-window drawer, the floating countdown and the lock-screen notification all share this palette and update together.
 - **Old colors migrate automatically**: you don't need to re-pick colors after upgrading. Saved bright colors are mapped to the new soft tone at the same position when settings are read, so "cyan" is still cyan — just no longer harsh.
