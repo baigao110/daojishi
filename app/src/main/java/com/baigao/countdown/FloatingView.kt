@@ -163,7 +163,8 @@ class FloatingView(
     private fun bindTexts() {
         try {
             titleTv.text = data.title
-            titleTv.setTextColor(data.customColorArgb)
+            // v115：名称文字用提亮色，倒计时数字仍用柔色（与 UI 卡片一致）
+            titleTv.setTextColor(ThemeColors.titleColorOf(data.customColorArgb))
             timeHead.setTextColor(data.customColorArgb)
             timeLast.setTextColor(data.customColorArgb)
             timeTail.setTextColor(data.customColorArgb)
@@ -447,7 +448,7 @@ class FloatingView(
     /** 把当前主题色应用到标题 / 时间数字与色名显示（换色后即时刷新，不靠下一跳）。 */
     private fun applyColorTexts() {
         try {
-            titleTv.setTextColor(data.customColorArgb)
+            titleTv.setTextColor(ThemeColors.titleColorOf(data.customColorArgb))
             timeHead.setTextColor(data.customColorArgb)
             timeLast.setTextColor(data.customColorArgb)
             timeTail.setTextColor(data.customColorArgb)
