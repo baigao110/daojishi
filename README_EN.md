@@ -23,10 +23,14 @@ so you only need to glance at it to check how much time is left.
 
 ---
 
-## Current Version & Recent Updates (v1.0.0.116)
+## Current Version & Recent Updates (v1.0.0.117)
 
-> Latest version: **v1.0.0.116** (versionCode 250). Download the latest APK from
+> Latest version: **v1.0.0.117** (versionCode 251). Download the latest APK from
 > [Releases](https://github.com/baigao110/daojishi/releases/latest) and install directly.
+
+What changed in v1.0.0.117:
+
+- **Chinese subtitles on every video**: the bottom subtitle area now shows Chinese text for **every** video. The 8 segments with a real speech timeline (cross-talks "要条件", "我的儿子", "两个弄潮儿", skit "狗不理包子", etc.) keep their word-by-word highlighted subtitles synced to the speaker; the rest of the full-length segments have no speech timeline, so they now **persistently show the current show's title** (e.g. "相声《我的儿子》") instead of being blank. Just install over the existing version.
 
 What changed in v1.0.0.116:
 
