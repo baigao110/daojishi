@@ -56,7 +56,9 @@ object CountdownStore {
             id = o.optString("id", UUID.randomUUID().toString()),
             title = o.optString("title", ""),
             targetTime = target,
-            customColorArgb = o.optInt("customColorArgb", 0xFF00FFFF.toInt()),
+            // v1.0.0.113：老数据里存的是旧亮色，读取时按同一序号换成柔色，
+            // UI 卡片 / 悬浮窗 / 锁屏通知立刻一起变柔，不必让用户手动重选颜色。
+            customColorArgb = ThemeColors.normalize(o.optInt("customColorArgb", ThemeColors.ARGS[0])),
             displayMode = run {
                 val m = CountdownFormatter.normalizeMode(o.optInt("displayMode", 0))
                 // 当月 / 华都云境悦府 / GTA6 三档的「标准模式」自 v97 起改为「天时分秒模式」：
