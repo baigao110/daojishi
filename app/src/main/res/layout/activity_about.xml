@@ -325,7 +325,7 @@
                 android:layout_height="wrap_content" />
         </LinearLayout>
 
-        <!-- 吃药常驻通知：吃药提醒开启时，是否在通知栏常驻一条状态通知（退出后台也保留） -->
+        <!-- 吃药常驻通知：v118 今日未吃药就常驻、划不掉；点今天已吃药才消失，零点自动收起 -->
         <LinearLayout
             style="@style/SettingRow"
             android:layout_marginTop="12dp">
