@@ -60,7 +60,12 @@ class MedicineGuardService : Service() {
         val r = object : BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) {
                 try {
-                    MedicineReminder.onRescue(c)
+                    // v1.0.0.118：跨天走零点收起逻辑，不能让同一次自愈又把常驻条贴回来
+                    if (i.action == Intent.ACTION_DATE_CHANGED) {
+                        MedicineReminder.onDateChanged(c)
+                    } else {
+                        MedicineReminder.onRescue(c)
+                    }
                 } catch (e: Throwable) {
                     android.util.Log.w(TAG, "rescue: ${e.message}")
                 }
