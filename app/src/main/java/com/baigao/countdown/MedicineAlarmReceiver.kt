@@ -17,7 +17,9 @@ import android.widget.Toast
  * - ACTION_STATUS_DISMISSED：用户手动划掉「每日吃药提醒 · 已开启」状态通知 ——
  *   把常驻开关关掉，之后任何后台自愈都不会再把这条通知贴回来；
  * - ACTION_GUARD_DISMISSED：用户划掉 / 点「关闭守护」关掉「吃药提醒守护中」——
- *   只静音当天并立刻撤掉守护通知，次日有新的吃药需求时自动恢复。
+ *   只静音当天并立刻撤掉守护通知，次日有新的吃药需求时自动恢复；
+ * - ACTION_MIDNIGHT_CANCEL：v1.0.0.118 零点闹钟 ——
+ *   只收掉昨天的「今日未吃药」常驻提醒，短暂抑制后由后续自愈按新的一天重贴。
  */
 class MedicineAlarmReceiver : BroadcastReceiver() {
 
@@ -35,6 +37,13 @@ class MedicineAlarmReceiver : BroadcastReceiver() {
                     MedicineReminder.onStatusDismissed(context)
                 } catch (e: Throwable) {
                     android.util.Log.w("MedicineAlarm", "status dismiss: ${e.message}")
+                }
+            }
+            MedicineReminder.ACTION_MIDNIGHT_CANCEL -> {
+                try {
+                    MedicineReminder.onMidnight(context)
+                } catch (e: Throwable) {
+                    android.util.Log.w("MedicineAlarm", "midnight: ${e.message}")
                 }
             }
             MedicineReminder.ACTION_TAKEN -> {
