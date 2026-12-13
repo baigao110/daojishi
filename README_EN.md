@@ -31,6 +31,7 @@ so you only need to glance at it to check how much time is left.
 What changed in v1.0.0.118:
 
 - **Persistent "not taken yet" medicine reminder**: until you tap **Today's dose taken** in the medicine calendar, a **persistent notification** stays in the shade — swiping left/right or clearing notifications won't remove it. Tap the notification to open the medicine calendar, then tap **Today's dose taken** and the persistent notification disappears immediately. It is also cleared automatically at midnight, so yesterday's notice never carries over. Enabled by default after upgrade; you can still turn it off with the "Persistent medicine notification" switch in About. Just install over the existing version.
+- **Update page layout**: the version block now reads **Current version → Release date → Latest version**, with the remote latest version shown right below the release date, so you can see at a glance which version you have and which one you are updating to. Just install over the existing version.
 
 What changed in v1.0.0.117:
 
