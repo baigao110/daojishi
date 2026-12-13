@@ -294,8 +294,8 @@ class AboutActivity : Activity() {
             MedicineReminder.syncMedicineNotification(this)
             Toast.makeText(
                 this,
-                if (checked) "吃药常驻通知开啦：通知栏显示一条吃药提醒状态，手动划掉即不再出现"
-                else "吃药常驻通知关啦：只在到点时弹「该吃药了」，通知栏不再显示状态条",
+                if (checked) "吃药常驻通知开啦：今日未吃药就一直挂着，划不掉；点开通知进吃药日历，点「今天已吃药」才消失，零点自动收起"
+                else "吃药常驻通知关啦：只在到点时弹「该吃药了」，通知栏不再显示常驻条",
                 Toast.LENGTH_SHORT
             ).show()
         }
