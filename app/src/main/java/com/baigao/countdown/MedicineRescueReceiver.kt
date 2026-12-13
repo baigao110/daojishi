@@ -30,9 +30,15 @@ class MedicineRescueReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         try {
-            // 含一次「尝试拉起守护前台服务」：Android 12+ 从普通广播启动前台服务会被拒，
-            // MedicineGuardService.start() 内部已经 try/catch 降级，闹钟本身照常重挂。
-            MedicineReminder.onPeriodicCheck(context)
+            // v1.0.0.118：跨天先按零点逻辑收掉昨天的常驻提醒，再重挂全链路；
+            // 这里不能走普通 onPeriodicCheck()，否则同一秒又会把它按「今天没吃」贴回来。
+            if (intent.action == Intent.ACTION_DATE_CHANGED) {
+                MedicineReminder.onDateChanged(context)
+            } else {
+                // 含一次「尝试拉起守护前台服务」：Android 12+ 从普通广播启动前台服务会被拒，
+                // MedicineGuardService.start() 内部已经 try/catch 降级，闹钟本身照常重挂。
+                MedicineReminder.onPeriodicCheck(context)
+            }
         } catch (e: Throwable) {
             android.util.Log.w(TAG, "rescue: ${e.message}")
         }
