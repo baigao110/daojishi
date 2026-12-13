@@ -59,6 +59,8 @@ object MedicineReminder {
     private val OLD_CHANNEL_IDS = listOf("medicine_reminder", "medicine_reminder_high")
     /** 状态通知渠道：用户主动开启「吃药常驻通知」时才显示「已开启」状态，不响铃。 */
     const val STATUS_CHANNEL_ID = "medicine_reminder_status_v33"
+    /** v1.0.0.118 常驻提醒渠道：今日未吃药时一直挂着，划不掉、不响铃。 */
+    const val RESIDENT_CHANNEL_ID = "medicine_resident_v118"
     /** 闹钟通知当前是否正在展示：存展示当天日期，非空=展示中；跨天即视为过期失效。 */
     private const val KEY_ALARM_DATE = "alarm_showing_date"
     const val ACTION_ALARM = "com.baigao.countdown.action.MEDICINE_ALARM"
@@ -69,6 +71,8 @@ object MedicineReminder {
     const val ACTION_STATUS_DISMISSED = "com.baigao.countdown.action.MEDICINE_STATUS_DISMISSED"
     /** 用户划掉 / 点「关闭守护」关掉「吃药提醒守护中」前台服务通知：当天不再自动贴回来。 */
     const val ACTION_GUARD_DISMISSED = "com.baigao.countdown.action.MEDICINE_GUARD_DISMISSED"
+    /** v1.0.0.118：凌晨零点闹钟到点，只收掉昨天的「今日未吃药」常驻通知，不立刻重贴。 */
+    const val ACTION_MIDNIGHT_CANCEL = "com.baigao.countdown.action.MEDICINE_MIDNIGHT_CANCEL"
 
     private const val PREF = "medicine_reminder"
     private const val KEY_ENABLED = "enabled"
@@ -76,6 +80,17 @@ object MedicineReminder {
     private const val KEY_RESIDENT_ON = "resident_on"
     /** 一次性迁移标记：老版本默认开着常驻状态条，升级到本版时关掉一次（不覆盖用户之后的选择）。 */
     private const val KEY_RESIDENT_MIGRATED = "resident_migrated_v196"
+    /**
+     * v1.0.0.118：常驻通知升级为「今日未吃药就一直挂着、划不掉、点今天已吃药才消失」。
+     * 这是一次性开关迁移：老版本默认关着、用户不主动开就永远看不到新功能，
+     * 所以升级到本版第一次读取时默认打开（之后仍可在「关于」页手动关）。
+     */
+    private const val KEY_RESIDENT_V118_MIGRATED = "resident_v118_migrated"
+    /** 常驻通知当前展示的是哪一天（跨天先撤掉旧条，再由短抑制窗口控制何时重贴）。 */
+    private const val KEY_RESIDENT_DATE = "resident_notif_date"
+    /** 零点收起后短暂抑制重贴，避免守护服务 / 亮屏自愈在同一秒又把它贴回来。 */
+    private const val KEY_RESIDENT_SUPPRESSED_AT = "resident_suppressed_at"
+    private const val MIDNIGHT_SUPPRESS_MS = 5 * 60 * 1000L
     private const val KEY_HOUR = "hour"
     private const val KEY_MINUTE = "minute"
     private const val KEY_TIMES_PER_DAY = "times_per_day"
@@ -115,6 +130,8 @@ object MedicineReminder {
     private const val NOTIF_ID = 20331
     /** 常驻状态通知 id：与到点提醒的闹钟通知 NOTIF_ID 区分，二者可同时常驻、互不顶替。 */
     private const val STATUS_NOTIF_ID = 20332
+    /** v1.0.0.118：「今日未吃药」常驻提醒，独立 id，不与到点闹钟 / 旧状态条互相顶替。 */
+    private const val RESIDENT_NOTIF_ID = 20334
     private const val REQ_ALARM = 4111
     private const val REQ_ALARM_BACKUP = 4114
     /** 补响 1：到点后 2 分钟再试一次（主路被系统推迟 / 丢掉时兜住）。 */
@@ -128,6 +145,8 @@ object MedicineReminder {
     private const val REQ_OPEN = 4113
     /** 状态通知被用户划掉时的 deleteIntent 请求码（与闹钟 / 守护的都不同）。 */
     private const val REQ_STATUS_DISMISS = 4123
+    /** v1.0.0.118 零点收起常驻通知的闹钟请求码。 */
+    private const val REQ_MIDNIGHT_CANCEL = 4136
     /** 全屏意图（息屏时直接弹吃药页）用的请求码。 */
     private const val REQ_FULL = 4119
     /** 每小时守护闹钟：只要有任何一路还活着，就能在 1 小时内把全链路自愈回来。 */
@@ -161,24 +180,23 @@ object MedicineReminder {
     fun isEnabled(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_ENABLED, false)
 
     /**
-     * 吃药常驻通知开关（默认关）。
+     * 吃药常驻通知开关。
      *
-     * v1.0.0.63（versionCode 196）起改为默认不显示：以前是 setOngoing(true) 的
-     * 「不可划掉」状态条，而且守护服务 / 亮屏 / 解锁 / 每 30 分钟精确守护等十几处
-     * syncMedicineNotification() 都会无条件重新 notify()，用户删掉后马上又被贴回来。
-     * 现在默认关掉，老版本升级上来做一次性迁移：关掉开关并撤掉已贴着的旧状态条；
-     * 之后只有用户到「关于」页主动打开开关才会显示。
+     * v1.0.0.118 起语义改为「今日未吃药就常驻、划不掉、点今天已吃药才消失、零点自动收起」。
+     * 老版本这个开关默认关着，升级用户不主动打开就永远看不到新功能，所以这里做一次性
+     * 迁移把开关打开；之后用户仍可在「关于」页手动关掉，手动选择会被尊重。
      */
     fun isResidentOn(ctx: Context): Boolean {
         val p = prefs(ctx)
-        if (!p.getBoolean(KEY_RESIDENT_MIGRATED, false)) {
+        if (!p.getBoolean(KEY_RESIDENT_V118_MIGRATED, false)) {
             p.edit()
                 .putBoolean(KEY_RESIDENT_MIGRATED, true)
-                .putBoolean(KEY_RESIDENT_ON, false)
+                .putBoolean(KEY_RESIDENT_V118_MIGRATED, true)
+                .putBoolean(KEY_RESIDENT_ON, true)
                 .apply()
             cancelStatusNotification(ctx)
         }
-        return p.getBoolean(KEY_RESIDENT_ON, false)
+        return p.getBoolean(KEY_RESIDENT_ON, true)
     }
 
     fun setResidentOn(ctx: Context, on: Boolean) {
@@ -514,11 +532,20 @@ object MedicineReminder {
         if (key == todayKey()) {
             if (taken) {
                 MedicineGuardService.stopQuiet(ctx)
+                // v1.0.0.118：点了「今天已吃药」就把「今日未吃药」常驻提醒和到点闹钟条一起收掉
+                cancelResidentNotification(ctx)
+                cancelNotification(ctx)
             } else {
                 try {
                     MedicineGuardService.start(ctx)
                 } catch (e: Throwable) {
                     // 后台启动前台服务可能被系统拦下，忽略即可
+                }
+                // 撤销今天的记录后，常驻提醒要立刻贴回来（零点短抑制窗口内除外）
+                try {
+                    syncMedicineNotification(ctx)
+                } catch (e: Throwable) {
+                    // 忽略
                 }
             }
         }
@@ -740,6 +767,9 @@ object MedicineReminder {
             }
         }
 
+        // ⑧ v1.0.0.118：每天零点单独挂一条闹钟，只收掉昨天的常驻提醒，不在这里重贴
+        scheduleMidnightCancel(ctx)
+
         try {
             prefs(ctx).edit().putLong(KEY_LAST_SCHEDULE, System.currentTimeMillis()).apply()
         } catch (e: Throwable) {
@@ -934,6 +964,83 @@ object MedicineReminder {
         syncMedicineNotification(ctx)
     }
 
+    /**
+     * v1.0.0.118：零点闹钟 / DATE_CHANGED 到了 —— 只收掉昨天的常驻提醒。
+     *
+     * 这里刻意不调 syncMedicineNotification()：守护服务 / 亮屏自愈同一秒就会把它重贴回来，
+     * 用户就看不到「零点自动消失」。先记一个短暂抑制时间戳，再交给后续正常自愈路径
+     * 按新的一天重贴；抑制窗口内任何刷新都只会保持收起。
+     */
+    fun onMidnight(ctx: Context) {
+        try {
+            prefs(ctx).edit()
+                .putLong(KEY_RESIDENT_SUPPRESSED_AT, System.currentTimeMillis())
+                .apply()
+        } catch (e: Throwable) {
+            // 忽略
+        }
+        cancelResidentNotification(ctx)
+        scheduleMidnightCancel(ctx)
+    }
+
+    /** 系统跨天广播：先按零点逻辑收起旧通知，再重挂全链路，但不立刻重贴常驻条。 */
+    fun onDateChanged(ctx: Context) {
+        onMidnight(ctx)
+        if (!isEnabled(ctx)) return
+        try {
+            ensureAlarms(ctx)
+        } catch (e: Throwable) {
+            // 忽略
+        }
+        try {
+            MedicineGuardService.start(ctx)
+        } catch (e: Throwable) {
+            // 后台启动前台服务可能被系统拦下，忽略即可
+        }
+        // 抑制窗口内这次同步只会保持收起；过了窗口再由亮屏 / 开 App 等事件重贴
+        try {
+            syncMedicineNotification(ctx)
+        } catch (e: Throwable) {
+            // 忽略
+        }
+    }
+
+    /** 把「零点收起常驻提醒」闹钟挂到下一个本地 00:00；重复调用只覆盖同一条。 */
+    private fun scheduleMidnightCancel(ctx: Context) {
+        val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        if (!isEnabled(ctx)) {
+            try {
+                am.cancel(midnightPi(ctx))
+            } catch (e: Throwable) {
+                // 忽略
+            }
+            return
+        }
+        val nextMidnight = Calendar.getInstance().apply {
+            add(Calendar.DAY_OF_MONTH, 1)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                am.setAlarmClock(
+                    AlarmManager.AlarmClockInfo(nextMidnight, showPi(ctx)),
+                    midnightPi(ctx)
+                )
+            } else {
+                am.set(AlarmManager.RTC_WAKEUP, nextMidnight, midnightPi(ctx))
+            }
+        } catch (e: Throwable) {
+            try {
+                setExactCompat(am, nextMidnight, midnightPi(ctx))
+            } catch (e2: Throwable) {
+                // 忽略
+            }
+        }
+    }
+
     /** 每小时守护闹钟：与主路同一个 action，onAlarm 会重挂全链路，maybeNotify 会去重。 */
     /** 第 i 剂独立的系统级闹钟（请求码互不冲突，不会互相覆盖）。 */
     private fun dosePi(ctx: Context, i: Int): PendingIntent = PendingIntent.getBroadcast(
@@ -978,6 +1085,13 @@ object MedicineReminder {
         piFlags()
     )
 
+    /** v1.0.0.118 零点闹钟：只收掉昨天的常驻提醒，不重启整条提醒链。 */
+    private fun midnightPi(ctx: Context): PendingIntent = PendingIntent.getBroadcast(
+        ctx, REQ_MIDNIGHT_CANCEL,
+        Intent(ctx, MedicineAlarmReceiver::class.java).setAction(ACTION_MIDNIGHT_CANCEL),
+        piFlags()
+    )
+
     /** 自检页：守护服务是否正在运行。 */
     fun guardStatusText(ctx: Context): String = when {
         !shouldShowGuard(ctx) -> "守护服务：今日已收起（当天已吃药或手动关过，次日自动恢复）"
@@ -1011,6 +1125,12 @@ object MedicineReminder {
         MedicineGuardService.stop(ctx)
         cancelNotification(ctx)
         cancelStatusNotification(ctx)
+        cancelResidentNotification(ctx)
+        try {
+            (ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager).cancel(midnightPi(ctx))
+        } catch (e: Throwable) {
+            // 忽略
+        }
     }
 
     private fun piFlags(): Int = PendingIntent.FLAG_UPDATE_CURRENT or
@@ -1137,6 +1257,117 @@ object MedicineReminder {
         }
     }
 
+    /** v1.0.0.118：收掉「今日未吃药」常驻提醒，并清掉展示日期。 */
+    fun cancelResidentNotification(ctx: Context) {
+        try {
+            (ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
+                .cancel(RESIDENT_NOTIF_ID)
+        } catch (e: Throwable) {
+            // 忽略
+        }
+        try {
+            prefs(ctx).edit().remove(KEY_RESIDENT_DATE).apply()
+        } catch (e: Throwable) {
+            // 忽略
+        }
+    }
+
+    /**
+     * v1.0.0.118：今日未吃药 → 挂一条划不掉的常驻提醒；已吃药 / 开关关了 / 零点抑制窗口内 → 收掉。
+     * 点击通知只进吃药日历，**不自动消失**；只有日历里点「今天已吃药」才由 setTaken() 收掉。
+     */
+    private fun syncResidentNotification(ctx: Context) {
+        val suppressedAt = try {
+            prefs(ctx).getLong(KEY_RESIDENT_SUPPRESSED_AT, 0L)
+        } catch (e: Throwable) {
+            0L
+        }
+        val inMidnightWindow = suppressedAt > 0L &&
+                System.currentTimeMillis() - suppressedAt in 0..MIDNIGHT_SUPPRESS_MS
+        if (!isResidentOn(ctx) || isTaken(ctx) || inMidnightWindow) {
+            cancelResidentNotification(ctx)
+            return
+        }
+        val shownDate = try {
+            prefs(ctx).getString(KEY_RESIDENT_DATE, "") ?: ""
+        } catch (e: Throwable) {
+            ""
+        }
+        if (shownDate != todayKey()) {
+            // 昨天留下的旧条先撤掉，再用今天的日期重贴，绝不跨天残留
+            try {
+                (ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
+                    .cancel(RESIDENT_NOTIF_ID)
+            } catch (e: Throwable) {
+                // 忽略
+            }
+            try {
+                prefs(ctx).edit().putString(KEY_RESIDENT_DATE, todayKey()).apply()
+            } catch (e: Throwable) {
+                // 忽略
+            }
+        }
+        postResidentNotification(ctx)
+    }
+
+    /** 常驻提醒本体：ongoing（左右滑 / 删除无效），点进去吃药日历，不自动消失、不响铃。 */
+    private fun postResidentNotification(ctx: Context) {
+        if (!UpdateNotifier.hasPermission(ctx)) return
+        try {
+            val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            createResidentChannel(nm)
+            val openPi = PendingIntent.getActivity(
+                ctx, REQ_OPEN,
+                Intent(ctx, MedicineCalendarActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                piFlags()
+            )
+            val n = Notification.Builder(ctx, RESIDENT_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_stat)
+                .setContentTitle("该吃药啦 · 今日还没吃药")
+                .setContentText("点开通知进吃药日历，点「今天已吃药」后消失；划不掉，零点自动收起")
+                .setContentIntent(openPi)
+                .setCategory(Notification.CATEGORY_REMINDER)
+                // 常驻：左右滑 / 通知栏「清空」都拿它没办法，只能走「今天已吃药」或零点
+                .setOngoing(true)
+                .setAutoCancel(false)
+                .setOnlyAlertOnce(true)
+                .setPriority(Notification.PRIORITY_DEFAULT)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .build()
+            nm.notify(RESIDENT_NOTIF_ID, n)
+        } catch (e: Throwable) {
+            android.util.Log.w("MedicineReminder", "postResidentNotification: ${e.message}")
+        }
+    }
+
+    /** 常驻渠道：静默、不震动、锁屏可见，只负责一直挂着。 */
+    private fun createResidentChannel(nm: NotificationManager) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        try {
+            if (nm.getNotificationChannel(RESIDENT_CHANNEL_ID) != null) return
+        } catch (e: Throwable) {
+            return
+        }
+        val ch = NotificationChannel(
+            RESIDENT_CHANNEL_ID, "吃药未服常驻提醒", NotificationManager.IMPORTANCE_DEFAULT
+        )
+        ch.description = "今日未吃药时一直显示；划不掉，点今天已吃药后消失，零点自动收起"
+        ch.enableVibration(false)
+        ch.setShowBadge(false)
+        try {
+            ch.setSound(null, null)
+        } catch (e: Throwable) {
+            // 忽略
+        }
+        ch.lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        try {
+            nm.createNotificationChannel(ch)
+        } catch (e: Throwable) {
+            // 忽略
+        }
+    }
+
     /** 状态通知被用户划掉时回调：把「吃药常驻通知」开关关掉，杜绝自愈路径反复贴回。 */
     private fun statusDismissPi(ctx: Context): PendingIntent =
         PendingIntent.getBroadcast(
@@ -1213,33 +1444,29 @@ object MedicineReminder {
     }
 
     /**
-     * 根据开关与提醒状态同步「每日吃药提醒」通知：
-     * - 提醒总开关关闭 → 取消到点提醒的闹钟通知 + 状态通知；
-     * - 「吃药常驻通知」关闭（默认）→ 不挂状态条，只保留到点时的「该吃药了」闹钟通知；
-     * - 「吃药常驻通知」被用户主动打开 → 显示「每日吃药提醒 · 已开启」+ 下次提醒时间
-     *   （点开进吃药日历）；这条通知可手动划掉，划掉时 deleteIntent 会把开关关掉，
-     *   之后守护 / 亮屏 / 解锁 / 30 分钟精确守护等任何自愈路径都不会再自动贴回来。
-     * 真正到点的闹钟通知由 notifyNow() 用另一个 id 弹出，互不顶替。
+     * 根据开关与今天吃药状态同步通知（v1.0.0.118）：
+     * - 提醒总开关关闭 → 到点闹钟通知、旧状态条、常驻提醒、零点闹钟全部收掉；
+     * - 提醒开着 + 今天没吃药 + 常驻开关开着 → 挂「今日还没吃药」常驻提醒：
+     *   左右滑 / 删除无效，点进去吃药日历，点「今天已吃药」才消失，零点自动收起；
+     * - 今天已吃 → 常驻提醒收掉。
+     * 到点的「该吃药了」闹钟通知仍由 notifyNow() 用独立 id 弹出，互不顶替。
      */
     fun syncMedicineNotification(ctx: Context) {
         // v198 兜底：今天已吃药 / 用户手动关过守护通知时，任何一条自愈路径
-        // （守护服务、亮屏、解锁、充电、改时间、每 30 分钟精确守护…）都不许把它贴回来。
+        // （守护服务、亮屏、解锁、充电、改时间、每 30 分钟精确守护…）都不许把守护条贴回来。
         if (!shouldShowGuard(ctx)) MedicineGuardService.stopQuiet(ctx)
         // 昨天的闹钟通知已过期：清掉标记，让下方按今天的状态重新刷新
         val ad = alarmShowingDate(ctx)
         if (ad.isNotEmpty() && ad != todayKey()) setAlarmShowing(ctx, false)
         if (!isEnabled(ctx)) {
-            cancelNotification(ctx)        // 提醒总开关关闭 → 取消到点提醒的闹钟通知
-            cancelStatusNotification(ctx)  // 提醒总开关关闭 → 同时撤掉常驻状态通知
+            cancelNotification(ctx)
+            cancelStatusNotification(ctx)
+            cancelResidentNotification(ctx)
             return
         }
-        // 当前「该吃药了」闹钟通知正在展示时，先别动它
-        if (alarmShowingDate(ctx).isNotEmpty()) return
-        if (isResidentOn(ctx)) {
-            postStatusNotification(ctx)    // 用户主动开启 → 挂上 / 刷新状态通知（可手动划掉）
-        } else {
-            cancelStatusNotification(ctx)  // 默认关闭 / 被用户划掉 → 撤掉状态通知，不再自动贴回（到点闹钟照常）
-        }
+        // v118：旧的可划掉状态条彻底停用，避免和新常驻提醒两条并存
+        cancelStatusNotification(ctx)
+        syncResidentNotification(ctx)
     }
 
     private fun createChannel(nm: NotificationManager) {
