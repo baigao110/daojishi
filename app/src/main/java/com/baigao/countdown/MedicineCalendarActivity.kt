@@ -51,7 +51,8 @@ class MedicineCalendarActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_medicine)
-        // 点开通知本体进到吃药日历：常驻提醒的使命完成，清掉它（点「已吃药」也会清）
+        // 点到点「该吃药了」闹钟通知进日历：那条到点提醒先收掉；
+        // v1.0.0.118「今日未吃药」常驻条故意不清 —— 必须点下面的「今天已吃药」才消失。
         MedicineReminder.cancelNotification(this)
 
         monthTv = findViewById(R.id.monthTv)
