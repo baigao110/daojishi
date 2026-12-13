@@ -23,10 +23,14 @@ so you only need to glance at it to check how much time is left.
 
 ---
 
-## Current Version & Recent Updates (v1.0.0.117)
+## Current Version & Recent Updates (v1.0.0.118)
 
-> Latest version: **v1.0.0.117** (versionCode 251). Download the latest APK from
+> Latest version: **v1.0.0.118** (versionCode 252). Download the latest APK from
 > [Releases](https://github.com/baigao110/daojishi/releases/latest) and install directly.
+
+What changed in v1.0.0.118:
+
+- **Persistent "not taken yet" medicine reminder**: until you tap **Today's dose taken** in the medicine calendar, a **persistent notification** stays in the shade — swiping left/right or clearing notifications won't remove it. Tap the notification to open the medicine calendar, then tap **Today's dose taken** and the persistent notification disappears immediately. It is also cleared automatically at midnight, so yesterday's notice never carries over. Enabled by default after upgrade; you can still turn it off with the "Persistent medicine notification" switch in About. Just install over the existing version.
 
 What changed in v1.0.0.117:
 
