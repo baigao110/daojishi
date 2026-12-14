@@ -1,0 +1,310 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/glass_bg">
+
+    <!-- 液态玻璃背景层：与「关于」页同一套 -->
+    <com.baigao.countdown.GlassBackdrop
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <!-- v1.0.0.65：整页可滚动，吃药记录逐条列出具体时间也不会被裁掉 / 遮住按钮 -->
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scrollbars="none">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="14dp">
+
+        <!-- 顶部返回栏 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:padding="4dp">
+
+            <TextView
+                android:id="@+id/backBtn"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="‹ 返回"
+                android:textColor="#FF000000"
+                android:textSize="17sp"
+                android:padding="4dp" />
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="吃药日历"
+                android:textColor="#FF000000"
+                android:textSize="20sp"
+                android:textStyle="bold"
+                android:gravity="center"
+                android:layout_marginEnd="40dp" />
+        </LinearLayout>
+
+        <!-- 月份切换 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <Button
+                android:id="@+id/prevBtn"
+                android:layout_width="56dp"
+                android:layout_height="40dp"
+                android:text="‹"
+                android:textSize="19sp"
+                android:textStyle="bold"
+                android:textColor="#FF000000"
+                android:background="@drawable/circle_btn" />
+
+            <TextView
+                android:id="@+id/monthTv"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="2026年9月"
+                android:textColor="#FF000000"
+                android:textSize="18sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/nextBtn"
+                android:layout_width="56dp"
+                android:layout_height="40dp"
+                android:text="›"
+                android:textSize="19sp"
+                android:textStyle="bold"
+                android:textColor="#FF000000"
+                android:background="@drawable/circle_btn" />
+        </LinearLayout>
+
+        <!-- 星期表头（周一为第一列） -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="horizontal">
+
+            <TextView style="@style/CalHead" android:text="一" />
+            <TextView style="@style/CalHead" android:text="二" />
+            <TextView style="@style/CalHead" android:text="三" />
+            <TextView style="@style/CalHead" android:text="四" />
+            <TextView style="@style/CalHead" android:text="五" />
+            <TextView style="@style/CalHead" android:text="六" />
+            <TextView style="@style/CalHead" android:text="日" />
+        </LinearLayout>
+
+        <!-- 日期格子由 MedicineCalendarActivity 动态生成 -->
+        <LinearLayout
+            android:id="@+id/gridContainer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:orientation="vertical" />
+
+        <!-- 图例：v204 补记与正常记录分开标注，四项用较小字号与间距，窄屏也不挤 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="● 正常记录"
+                android:textColor="#FF000000"
+                android:textSize="13sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:text="● 补记"
+                android:textColor="#FF000000"
+                android:textSize="13sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:text="● 还没吃"
+                android:textColor="#FF000000"
+                android:textSize="13sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:text="○ 今天"
+                android:textColor="#FF000000"
+                android:textSize="13sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:orientation="horizontal"
+            android:gravity="center">
+
+            <Button
+                android:id="@+id/timesBtn"
+                android:layout_width="0dp"
+                android:layout_height="42dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="8dp"
+                android:text="每天次数"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:textColor="#FF000000"
+                android:background="@drawable/circle_btn" />
+
+            <Button
+                android:id="@+id/doseEditBtn"
+                android:layout_width="0dp"
+                android:layout_height="42dp"
+                android:layout_weight="1"
+                android:text="编辑吃药时间"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:textColor="#FF000000"
+                android:background="@drawable/circle_btn" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/statTv"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:gravity="center"
+            android:lineSpacingExtra="3dp"
+            android:textColor="#FF000000"
+            android:textSize="14sp"
+            android:text="本月吃过 0 天" />
+
+        <!-- v203：本月每条「已吃药」记录的具体时间（yyyy年MM月dd日 星期x HH时:mm分:ss秒） -->
+        <TextView
+            android:id="@+id/recordTv"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:gravity="center"
+            android:lineSpacingExtra="3dp"
+            android:textColor="#FF000000"
+            android:textSize="13sp"
+            android:text="本月吃药记录 · 已吃药的具体时间" />
+
+        <Button
+            android:id="@+id/todayBtn"
+            android:layout_width="220dp"
+            android:layout_height="46dp"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginTop="14dp"
+            android:text="今天已吃药"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:textColor="#FF000000"
+            android:background="@drawable/circle_btn" />
+
+        <!-- v1.0.0.76：吃药记录云端备份（备份 / 恢复都免令牌，什么都不用填） -->
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginTop="18dp"
+            android:background="#FF000000" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:gravity="center"
+            android:text="云端同步 · 吃药记录"
+            android:textColor="#FF000000"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="horizontal"
+            android:gravity="center">
+
+            <Button
+                android:id="@+id/cloudBackupBtn"
+                android:layout_width="0dp"
+                android:layout_height="46dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="8dp"
+                android:text="备份记录"
+                android:textSize="16sp"
+                android:textStyle="bold"
+                android:textColor="#FF000000"
+                android:background="@drawable/circle_btn" />
+
+            <Button
+                android:id="@+id/cloudRestoreBtn"
+                android:layout_width="0dp"
+                android:layout_height="46dp"
+                android:layout_weight="1"
+                android:text="恢复记录"
+                android:textSize="16sp"
+                android:textStyle="bold"
+                android:textColor="#FF000000"
+                android:background="@drawable/circle_btn" />
+        </LinearLayout>
+
+        <!-- v1.0.0.77：云端没有备份时隐藏；有备份才显示，同款玻璃风格 -->
+        <Button
+            android:id="@+id/cloudDeleteBtn"
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:layout_marginTop="8dp"
+            android:visibility="gone"
+            android:text="删除记录"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:textColor="#FF000000"
+            android:background="@drawable/circle_btn" />
+
+        <!-- v1.0.0.119：跨设备 / 跨平台备份码与通用 JSON 导入导出 -->
+        <Button
+            android:id="@+id/cloudPortableBtn"
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:layout_marginTop="8dp"
+            android:text="跨设备/平台备份码"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:textColor="#FF000000"
+            android:background="@drawable/circle_btn" />
+
+        <TextView
+            android:id="@+id/cloudStatusTv"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:gravity="center"
+            android:lineSpacingExtra="3dp"
+            android:textColor="#FF000000"
+            android:textSize="13sp"
+            android:text="云端未连接" />
+
+    </LinearLayout>
+
+    </ScrollView>
+
+</FrameLayout>
