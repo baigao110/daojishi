@@ -17,7 +17,10 @@ import java.util.UUID
  */
 object ThemeColors {
     /** 七种柔和色（ARGB 高字节为不透明；别只写 6 位，否则整块直接变透明）。 */
-    val ARGS = intArrayOf(
+    val ARGS: IntArray = if (EinkSkin.ENABLED) {
+        // 墨水屏版：七种主题色全部收敛成纯黑，白底黑字对比度最高
+        IntArray(7) { 0xFF000000.toInt() }
+    } else intArrayOf(
         0xFF82C7C2.toInt(), 0xFF91C6A6.toInt(), 0xFFC39BB5.toInt(),
         0xFFD7C58A.toInt(), 0xFFD7A57B.toInt(), 0xFFCB8F8B.toInt(), 0xFFC9B47C.toInt()
     )
@@ -47,7 +50,9 @@ object ThemeColors {
      *
      * 提亮方法：把每路 RGB 朝白色按同一比例插值（这里 38%），保持色相与相对深浅。
      */
-    val TITLE_ARGS = intArrayOf(
+    val TITLE_ARGS: IntArray = if (EinkSkin.ENABLED) {
+        IntArray(7) { 0xFF000000.toInt() }
+    } else intArrayOf(
         0xFFB3DEDA.toInt(), // 青：由 82C7C2 提亮
         0xFFC2E0CD.toInt(), // 绿：由 91C6A6 提亮
         0xFFDBC0D3.toInt(), // 品红：由 C39BB5 提亮
