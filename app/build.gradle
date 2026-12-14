@@ -11,8 +11,29 @@ android {
         applicationId 'com.baigao.countdown'
         minSdk 26
         targetSdk 34
-        versionCode 252
-        versionName '1.0.0.118'
+        versionCode 253
+        versionName '1.0.0.119'
+    }
+
+    // 墨水屏版：汉王 Clear6 Turbo（认证型号 PA6Q464），6 英寸 1448×1072
+    // Carta 1300 黑白电子纸，Android 14。独立包名，可与主版共存；
+    // 版本号从 1.0.0.001 起，和主版 1.0.0.x 发布链完全分开。
+    flavorDimensions 'screen'
+    productFlavors {
+        full {
+            dimension 'screen'
+        }
+        eink {
+            dimension 'screen'
+            applicationIdSuffix '.ink'
+            versionCode 1
+            versionName '1.0.0.001'
+        }
+    }
+
+    buildFeatures {
+        // EinkSkin 用 BuildConfig.FLAVOR 区分墨水屏 / 主版（AGP 8 默认不生成）
+        buildConfig true
     }
 
     buildTypes {
