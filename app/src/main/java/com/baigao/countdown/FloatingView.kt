@@ -123,6 +123,8 @@ class FloatingView(
         // 不再整窗设 alpha —— 否则连倒计时数字也会跟着一起被压淡、看不清
         collectBackgrounds(view)
         applyGlassAlpha()
+        // 墨水屏版：悬浮窗也要走同一套黑白皮肤（不在 Activity 生命周期里）
+        EinkSkin.register(view)
 
         closeBtn.setOnClickListener { safe("close") { onClose(data) } }
         hideBtn.setOnClickListener { safe("hide") { onClose(data) } }
