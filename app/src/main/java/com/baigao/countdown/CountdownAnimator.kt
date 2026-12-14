@@ -62,6 +62,8 @@ object AnimStyle {
      */
     fun play(v: View, style: Int, baseColor: Int) {
         if (style == NONE) return
+        // 墨水屏版：电子纸刷新慢，逐秒动画只会拖影，统一强制无动画
+        if (EinkSkin.ENABLED) return
         stop(v)
         reset(v, baseColor)
         try {
