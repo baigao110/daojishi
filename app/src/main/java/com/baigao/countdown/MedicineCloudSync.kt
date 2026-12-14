@@ -21,6 +21,10 @@ import java.util.concurrent.Executors
  * - 恢复：匿名 GET 同一份文件，重装 / 换机点「恢复记录」就能列出并选一份恢复；
  * - 兼容：旧版单份格式（v=1，taken/makeup/takenAt 直接在根上）会被当成一份老备份读出来。
  *
+ * v1.0.0.119：所有设备 / 平台共用同一个固定云端 bin，因此备份 / 恢复天然跨设备跨平台——
+ * 在 A 设备点「备份记录」，在 B 设备（或重装后）点「恢复记录」就能看到同一份备份并恢复，
+ * 全程不需要备份码、不需要通用 JSON、不需要令牌、不需要手动填任何地址。
+ *
  * 记录变动不再自动覆盖云端；只有点「备份记录」并确认后才会在云端新建一份备份。
  */
 object MedicineCloudSync {
@@ -47,9 +51,6 @@ object MedicineCloudSync {
         val backups: List<BackupSummary> = emptyList()
     )
 
-    /** 导出平台通用 JSON 的结果：text 是可直接复制 / 发给其它平台解析的 JSON。 */
-    data class TextResult(val ok: Boolean, val message: String, val text: String = "")
-
     /** 内部用：一份备份的完整 JSON。 */
     private data class Entry(val id: String, val time: Long, val json: JSONObject) {
         fun summary(): BackupSummary {
@@ -68,11 +69,6 @@ object MedicineCloudSync {
     private const val BIN_ID = "EcYvb8cfnMP6ig"
     private const val BIN_KEY = "ELWaAUd4c65YviZmE58zJ_rY2RvOm2wY"
     private const val BASE_URL = "https://jsonstorage.com"
-    /** v1.0.0.119：平台通用备份格式标识 —— 浏览器 / 其它 App 按这个结构读写即可。 */
-    private const val PORTABLE_FORMAT = "countdown-medicine"
-    private const val PORTABLE_SCHEMA = 1
-    /** 跨设备备份码前缀：CDM1|云端 bin|备份 id，换机 / 换平台粘贴即可定位同一份备份。 */
-    private const val CODE_PREFIX = "CDM1|"
 
     /** 单线程串行访问云端文件，避免并发写同一份文件丢备份。 */
     private val executor = Executors.newSingleThreadExecutor { r ->
@@ -165,84 +161,6 @@ object MedicineCloudSync {
             out.add(Entry("legacy", root.optLong("updatedAt", 0L), root))
         }
         return out
-    }
-
-    // ---------------- v1.0.0.119：跨设备 / 跨平台 ----------------
-
-    /** 云端原始 JSON 地址：任意设备浏览器打开都能读到同一份备份数据。 */
-    fun cloudUrl(): String = "$BASE_URL/$BIN_ID"
-
-    /** 某份备份的短备份码：在另一台设备上粘贴即可定位同一份云端备份。 */
-    fun backupCode(backupId: String): String = "$CODE_PREFIX$BIN_ID|$backupId"
-
-    /** 把一份备份转成平台通用 JSON：其它平台只需认 taken / makeup / takenAt 三个字段。 */
-    private fun portableOf(entry: Entry): JSONObject = JSONObject()
-        .put("format", PORTABLE_FORMAT)
-        .put("schema", PORTABLE_SCHEMA)
-        .put("app", "com.baigao.countdown")
-        .put("exportedAt", System.currentTimeMillis())
-        .put("backup", entry.json)
-
-    /** 取某份备份的通用 JSON 文本，供复制 / 分享给其它平台。 */
-    fun exportPortable(backupId: String, cb: (TextResult) -> Unit) {
-        executor.execute {
-            try {
-                val entries = entriesOf(remoteState())
-                val hit = entries.firstOrNull { it.id == backupId }
-                if (hit == null) {
-                    cb(TextResult(false, "云端找不到这份备份（$backupId），请重新点「跨设备 / 平台」查看")); return@execute
-                }
-                cb(TextResult(true, "", portableOf(hit).toString(2)))
-            } catch (e: Throwable) {
-                cb(TextResult(false, e.message ?: "网络异常：未知错误"))
-            }
-        }
-    }
-
-    /**
-     * 从备份码或通用 JSON 恢复（跨设备 / 跨平台入口）。
-     * - CDM1|bin|id：从同一个云端 bin 里取那份备份；
-     * - JSON：可带 format/schema 包装，也可直接是旧版单份快照。
-     */
-    fun restoreFromPortable(ctx: Context, raw: String, cb: (Result) -> Unit) {
-        val app = ctx.applicationContext
-        executor.execute {
-            try {
-                val text = raw.trim()
-                if (text.isEmpty()) {
-                    cb(Result(false, "请先粘贴备份码或 JSON 内容")); return@execute
-                }
-                val entry: Entry
-                if (text.startsWith(CODE_PREFIX)) {
-                    val parts = text.split("|")
-                    if (parts.size < 3 || parts[1] != BIN_ID) {
-                        cb(Result(false, "备份码不对：应为 CDM1|云端编号|备份编号，且来自同一个云端")); return@execute
-                    }
-                    val entries = entriesOf(remoteState())
-                    val hit = entries.firstOrNull { it.id == parts[2] }
-                    if (hit == null) {
-                        cb(Result(false, "云端找不到这份备份（${parts[2]}），请确认备份码有没有复制完整")); return@execute
-                    }
-                    entry = hit
-                } else {
-                    val root = try {
-                        JSONObject(text)
-                    } catch (_: Throwable) {
-                        cb(Result(false, "粘贴的内容不是合法 JSON，也不是备份码")); return@execute
-                    }
-                    val snapshot = root.optJSONObject("backup") ?: root
-                    if (!snapshot.has("taken") && !snapshot.has("makeup")) {
-                        cb(Result(false, "这份 JSON 里没有吃药记录（taken / makeup）")); return@execute
-                    }
-                    entry = Entry("imported", snapshot.optLong("time", 0L), snapshot)
-                }
-                applySnapshot(app, entry.json)
-                val s = entry.summary()
-                cb(Result(true, "已跨设备 / 跨平台恢复吃药记录（${s.timeText}）：正常 ${s.normal} 天 · 补记 ${s.makeup} 天"))
-            } catch (e: Throwable) {
-                cb(Result(false, e.message ?: "网络异常：未知错误"))
-            }
-        }
     }
 
     // ---------------- 网络 ----------------
@@ -386,7 +304,7 @@ object MedicineCloudSync {
                 val (pc, pb) = request("PUT", cloudRoot.toString(), true)
                 if (pc in 200..299) {
                     prefs(app).edit().putLong(KEY_LAST_SYNC, now).apply()
-                    cb(Result(true, "已在云端创建新的吃药备份记录：$id"))
+                    cb(Result(true, "已在云端创建新的吃药备份记录：$id。其它设备 / 平台登录后点「恢复记录」即可看到这份备份。"))
                 } else {
                     cb(Result(false, errorText(pc, pb)))
                 }
@@ -409,7 +327,7 @@ object MedicineCloudSync {
                 val hit = entries.firstOrNull { it.id == backupId } ?: entries.first()
                 applySnapshot(app, hit.json)
                 val s = hit.summary()
-                cb(Result(true, "已从云端恢复这份备份（${s.timeText}）：正常 ${s.normal} 天 · 补记 ${s.makeup} 天"))
+                cb(Result(true, "已从云端恢复这份备份（${s.timeText}）：正常 ${s.normal} 天 · 补记 ${s.makeup} 天。这份备份来自共用云端，可跨设备 / 跨平台恢复。"))
             } catch (e: Throwable) {
                 cb(Result(false, e.message ?: "网络异常：未知错误"))
             }
