@@ -30,7 +30,7 @@ so you only need to glance at it to check how much time is left.
 
 What changed in v1.0.0.119:
 
-- **Cloud medicine records across devices and platforms**: the medicine calendar gains a **Cross-device / platform backup code** entry. The cloud URL can be opened in any browser or device to read the very same JSON; every backup can be copied as a short code `CDM1|...`, which locates the same backup when pasted on another device. You can also copy a **portable JSON** (`format` / `schema` / `taken` / `makeup` / `takenAt`) for a PC, web page or another app to parse, then paste it back and tap **Restore from pasted content**. The existing token-free Backup / Restore / Delete flow is unchanged, and the e-ink flavor shares the same cloud. Just install over the existing version.
+- **Cloud medicine records across devices and platforms**: no backup code, token, or manual address needed — every device shares the same cloud space. Tap **Backup** on one device, then tap **Restore** on another device (or after reinstalling) to see the same backup and restore it in one tap; normal / makeup flags and each entry's exact time are preserved. The existing token-free Backup / Restore / Delete flow is unchanged, and the e-ink flavor shares the same cloud. Just install over the existing version.
 
 What changed in v1.0.0.118:
 
