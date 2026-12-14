@@ -2,8 +2,6 @@ package com.baigao.countdown
 
 import android.app.Activity
 import android.app.AlertDialog
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -13,7 +11,6 @@ import android.view.Gravity
 import android.view.View
 import android.widget.Button
 import android.widget.CheckBox
-import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.RadioButton
@@ -47,8 +44,6 @@ class MedicineCalendarActivity : Activity() {
     /** v1.0.0.77：吃药记录云端备份 / 恢复 / 删除（都不用填令牌）。 */
     private lateinit var cloudStatusTv: TextView
     private lateinit var cloudDeleteBtn: Button
-    /** v1.0.0.119：跨设备 / 跨平台备份码入口。 */
-    private lateinit var cloudPortableBtn: Button
 
     /** 当前显示的月份（day 恒为 1）。 */
     private val shown = Calendar.getInstance()
@@ -68,13 +63,11 @@ class MedicineCalendarActivity : Activity() {
         todayBtn = findViewById(R.id.todayBtn)
         cloudStatusTv = findViewById(R.id.cloudStatusTv)
         cloudDeleteBtn = findViewById(R.id.cloudDeleteBtn)
-        cloudPortableBtn = findViewById(R.id.cloudPortableBtn)
         cloudDeleteBtn.visibility = View.GONE
         refreshCloudArea()
         findViewById<Button>(R.id.cloudBackupBtn).setOnClickListener { confirmCloudBackup() }
         findViewById<Button>(R.id.cloudRestoreBtn).setOnClickListener { confirmCloudRestore() }
         cloudDeleteBtn.setOnClickListener { confirmCloudDelete() }
-        cloudPortableBtn.setOnClickListener { showPortableDialog() }
 
         shown.set(Calendar.DAY_OF_MONTH, 1)
         shown.firstDayOfWeek = Calendar.MONDAY
@@ -183,7 +176,8 @@ class MedicineCalendarActivity : Activity() {
                 }
                 val body = if (listed.backups.isEmpty()) {
                     "云端目前没有吃药备份记录，现在是否要备份吃药记录到云端？\n\n" +
-                            "会把本机当前全部吃药记录（含正常 / 补记标志和每条的精确时间）存成云端第一份备份。"
+                            "会把本机当前全部吃药记录（含正常 / 补记标志和每条的精确时间）存成云端第一份备份。" +
+                            "\n所有设备共用同一个云端，换机 / 其它平台安装后点「恢复记录」即可取回，无需备份码或令牌。"
                 } else {
                     val sb = StringBuilder("云端目前有 ${listed.backups.size} 个吃药备份记录：\n")
                     listed.backups.forEachIndexed { i, b ->
@@ -191,6 +185,7 @@ class MedicineCalendarActivity : Activity() {
                         sb.append("\n   正常吃药 ${b.normal} 天 · 补记吃药 ${b.makeup} 天")
                     }
                     sb.append("\n\n现在是否要备份记录到云端，创建新的吃药备份记录？\n旧备份会保留，不会被覆盖。")
+                    sb.append("\n所有设备共用同一个云端，换机 / 其它平台安装后点「恢复记录」即可取回，无需备份码或令牌。")
                     sb.toString()
                 }
                 UpdateManager.showStyledDialog(
@@ -234,7 +229,7 @@ class MedicineCalendarActivity : Activity() {
                     UpdateManager.showStyledDialog(
                         this, "从云端恢复吃药记录", "确定", null
                     ) { host ->
-                        host.addView(dialogText("云端目前没有吃药备份记录，无法从云端恢复。\n\n请先在本机点「备份记录」上传一份，再来恢复。"))
+                        host.addView(dialogText("云端目前没有吃药备份记录，无法从云端恢复。\n\n任意设备安装本 App 后点「备份记录」上传一份，其它设备 / 平台即可在这里取回，无需备份码或令牌。"))
                     }
                     return@runOnUiThread
                 }
@@ -242,6 +237,7 @@ class MedicineCalendarActivity : Activity() {
                 var group: RadioGroup? = null
                 val idToIndex = HashMap<Int, Int>()
                 val intro = "云端目前有 ${listed.backups.size} 个吃药备份记录：\n" +
+                        "所有设备共用同一云端，这里能取回任意设备备份的记录，无需备份码或令牌。\n" +
                         "现在是否要从云端恢复吃药记录？\n" +
                         "选择某一个吃药备份记录点击确定，完成吃药记录恢复动作。" +
                         "\n默认选中第一份，点其它备份即可改选。"
@@ -383,148 +379,6 @@ class MedicineCalendarActivity : Activity() {
                 cloudDeleteBtn.isEnabled = true
                 showCloudResult(r)
                 refreshCloudArea()
-            }
-        }
-    }
-
-    // ---------------- v1.0.0.119：跨设备 / 跨平台备份码 ----------------
-
-    /** 复制文本到系统剪贴板，跨设备 / 跨平台时直接粘到备忘录或电脑即可。 */
-    private fun copyText(label: String, text: String) {
-        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        cm.setPrimaryClip(ClipData.newPlainText(label, text))
-        Toast.makeText(this, "已复制$label", Toast.LENGTH_SHORT).show()
-    }
-
-    /**
-     * 一个入口同时给出：云端原始地址（浏览器可访问）、每份备份的短备份码、
-     * 平台通用 JSON，以及粘贴备份码 / JSON 恢复的输入框。
-     */
-    private fun showPortableDialog() {
-        if (isFinishing) return
-        cloudPortableBtn.isEnabled = false
-        MedicineCloudSync.listBackups(this) { listed ->
-            runOnUiThread {
-                cloudPortableBtn.isEnabled = true
-                if (isFinishing) return@runOnUiThread
-                if (!listed.ok) {
-                    showCloudResult(MedicineCloudSync.Result(false, listed.message)); return@runOnUiThread
-                }
-
-                var group: RadioGroup? = null
-                val idToIndex = HashMap<Int, Int>()
-                var input: EditText? = null
-                UpdateManager.showStyledDialog(
-                    this, "跨设备 / 跨平台备份恢复", "从粘贴内容恢复", "取消",
-                    onPositive = {
-                        val text = input?.text?.toString().orEmpty()
-                        if (text.isBlank()) {
-                            Toast.makeText(this, "请先粘贴备份码或 JSON 内容", Toast.LENGTH_SHORT).show()
-                            return@showStyledDialog
-                        }
-                        cloudPortableBtn.isEnabled = false
-                        MedicineCloudSync.restoreFromPortable(this, text) { r ->
-                            runOnUiThread {
-                                cloudPortableBtn.isEnabled = true
-                                showCloudResult(r)
-                                if (r.ok) render()
-                                refreshCloudArea()
-                            }
-                        }
-                    }
-                ) { host ->
-                    host.addView(dialogText(
-                        "云端地址（浏览器 / 其它设备打开就能读到同一份 JSON）：\n" +
-                                MedicineCloudSync.cloudUrl() +
-                                "\n\n选一份备份，可复制备份码（另一台安卓设备粘贴即可恢复），" +
-                                "或复制平台通用 JSON（电脑 / 网页 / 其它 App 都能解析）。"
-                    ))
-                    host.addView(Button(this).apply {
-                        text = "复制云端地址"
-                        textSize = 14f
-                        setTextColor(Color.parseColor("#FFEAF6FF"))
-                        background = resources.getDrawable(R.drawable.pill_btn, null)
-                        setOnClickListener { copyText("云端地址", MedicineCloudSync.cloudUrl()) }
-                    })
-
-                    if (listed.backups.isEmpty()) {
-                        host.addView(dialogText("云端目前没有备份，请先点「备份记录」上传一份。"))
-                    } else {
-                        val rg = RadioGroup(this)
-                        rg.orientation = LinearLayout.VERTICAL
-                        var firstId = View.NO_ID
-                        listed.backups.forEachIndexed { i, b ->
-                            val rb = RadioButton(this)
-                            rb.id = View.generateViewId()
-                            if (i == 0) firstId = rb.id
-                            idToIndex[rb.id] = i
-                            rb.text = "${i + 1}. ${b.timeText}\n   正常 ${b.normal} 天 · 补记 ${b.makeup} 天"
-                            rb.setTextColor(Color.parseColor("#FFEAF6FF"))
-                            rb.textSize = 13f
-                            rb.buttonTintList = ColorStateList.valueOf(Color.parseColor("#00D8FF"))
-                            val lp = RadioGroup.LayoutParams(
-                                RadioGroup.LayoutParams.MATCH_PARENT,
-                                RadioGroup.LayoutParams.WRAP_CONTENT
-                            )
-                            lp.topMargin = dp(6)
-                            rb.layoutParams = lp
-                            rg.addView(rb)
-                        }
-                        group = rg
-                        host.addView(rg)
-                        if (firstId != View.NO_ID) rg.check(firstId)
-
-                        host.addView(Button(this).apply {
-                            text = "复制所选备份码"
-                            textSize = 14f
-                            setTextColor(Color.parseColor("#FFEAF6FF"))
-                            background = resources.getDrawable(R.drawable.pill_btn, null)
-                            setOnClickListener {
-                                val idx = pickedBackupIndex(group, idToIndex)
-                                if (idx < 0) {
-                                    Toast.makeText(this@MedicineCalendarActivity, "请先选一份备份", Toast.LENGTH_SHORT).show()
-                                    return@setOnClickListener
-                                }
-                                copyText("备份码", MedicineCloudSync.backupCode(listed.backups[idx].id))
-                            }
-                        })
-                        host.addView(Button(this).apply {
-                            text = "复制平台通用 JSON"
-                            textSize = 14f
-                            setTextColor(Color.parseColor("#FFEAF6FF"))
-                            background = resources.getDrawable(R.drawable.pill_btn, null)
-                            setOnClickListener {
-                                val idx = pickedBackupIndex(group, idToIndex)
-                                if (idx < 0) {
-                                    Toast.makeText(this@MedicineCalendarActivity, "请先选一份备份", Toast.LENGTH_SHORT).show()
-                                    return@setOnClickListener
-                                }
-                                MedicineCloudSync.exportPortable(listed.backups[idx].id) { r ->
-                                    runOnUiThread {
-                                        if (!r.ok) showCloudResult(MedicineCloudSync.Result(false, r.message))
-                                        else copyText("通用 JSON", r.text)
-                                    }
-                                }
-                            }
-                        })
-                    }
-
-                    host.addView(dialogText("在另一台设备 / 其它平台粘贴备份码或通用 JSON，点「从粘贴内容恢复」即可："))
-                    input = EditText(this).apply {
-                        hint = "CDM1|... 或 { \"format\": ... }"
-                        textSize = 13f
-                        setTextColor(Color.parseColor("#FFEAF6FF"))
-                        setHintTextColor(Color.parseColor("#8FA0B8"))
-                        minLines = 3
-                        val lp = LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.MATCH_PARENT,
-                            LinearLayout.LayoutParams.WRAP_CONTENT
-                        )
-                        lp.topMargin = dp(6)
-                        layoutParams = lp
-                    }
-                    host.addView(input)
-                }
             }
         }
     }
