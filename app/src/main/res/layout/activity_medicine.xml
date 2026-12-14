@@ -280,18 +280,6 @@
             android:textColor="#001018"
             android:background="@drawable/circle_btn" />
 
-        <!-- v1.0.0.119：跨设备 / 跨平台备份码与通用 JSON 导入导出 -->
-        <Button
-            android:id="@+id/cloudPortableBtn"
-            android:layout_width="match_parent"
-            android:layout_height="46dp"
-            android:layout_marginTop="8dp"
-            android:text="跨设备 / 平台备份码"
-            android:textSize="15sp"
-            android:textStyle="bold"
-            android:textColor="#001018"
-            android:background="@drawable/circle_btn" />
-
         <TextView
             android:id="@+id/cloudStatusTv"
             android:layout_width="match_parent"
