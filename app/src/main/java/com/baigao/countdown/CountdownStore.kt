@@ -94,6 +94,8 @@ object CountdownStore {
             paused = o.optBoolean("paused", false),
             pausedAt = o.optLong("pausedAt", 0L),
             timerDurationMillis = timerDuration,
+            // v1.0.0.121：内置倒计时归零后是否删除（老数据缺省不删）
+            deleteOnDone = o.optBoolean("deleteOnDone", false),
         )
     }
 
@@ -123,6 +125,7 @@ object CountdownStore {
         o.put("paused", c.paused)
         o.put("pausedAt", c.pausedAt)
         o.put("timerDurationMillis", c.timerDurationMillis)
+        o.put("deleteOnDone", c.deleteOnDone)
         return o
     }
 
@@ -164,14 +167,27 @@ object CountdownStore {
         while (it.hasNext()) {
             val c = it.next()
             val b = c.builtIn
-            if (b != BuiltIn.HUADU_12 && b != BuiltIn.HUADU_13 && b != BuiltIn.HUADU_14 &&
-                b != BuiltIn.HUADU_15 && b != BuiltIn.HUADU_16 && b != BuiltIn.HUADU_17 &&
-                b != BuiltIn.HUADU_18 && b != BuiltIn.HUADU_19 && b != BuiltIn.HUADU_20 &&
-                b != BuiltIn.HUADU_21 && b != BuiltIn.HUADU_28 &&
-                b != BuiltIn.NOV22 && b != BuiltIn.NOV22_1330 &&
-                b != BuiltIn.DOUBLE_12) continue  // v203：双12 归零即删、不可找回
-            val t = BuiltIn.fixedTargetMillis(b) ?: continue
-            if (now >= t) {
+            if (b == BuiltIn.NONE) continue
+            // v1.0.0.121：编辑页勾了「归零后删除」的内置倒计时，同样在这里收割。
+            // 老规矩那几档（华都 N 日 / 11月22日 / 双12）无论标记如何都归零即删，
+            // 保持历史行为不变；其余内置档只有 deleteOnDone = true 才删。
+            val legacyMission = b == BuiltIn.HUADU_12 || b == BuiltIn.HUADU_13 ||
+                b == BuiltIn.HUADU_14 || b == BuiltIn.HUADU_15 || b == BuiltIn.HUADU_16 ||
+                b == BuiltIn.HUADU_17 || b == BuiltIn.HUADU_18 || b == BuiltIn.HUADU_19 ||
+                b == BuiltIn.HUADU_20 || b == BuiltIn.HUADU_21 || b == BuiltIn.HUADU_28 ||
+                b == BuiltIn.NOV22 || b == BuiltIn.NOV22_1330 || b == BuiltIn.DOUBLE_12
+            if (!legacyMission && !c.deleteOnDone) continue
+            // 周期滚动型（每小时 / 当日 / 每周三 …）目标由系统往下跳，按当下落盘的目标判断；
+            // 固定目标型按系统给出的那一刻判断。写 mission_done_types 后自动补齐与「找回小内置」
+            // 都不再生成它 —— 删除后覆盖安装 / 重装都找不回。
+            val t = if (legacyMission) {
+                BuiltIn.fixedTargetMillis(b) ?: continue
+            } else if (BuiltIn.isRolling(b)) {
+                c.targetTime
+            } else {
+                BuiltIn.fixedTargetMillis(b) ?: c.targetTime
+            }
+            if (t > 0L && now >= t) {
                 markMissionDone(context, b)
                 it.remove()
                 removed.add(c)
