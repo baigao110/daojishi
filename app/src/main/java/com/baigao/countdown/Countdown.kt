@@ -642,6 +642,10 @@ data class Countdown(
     // v1.0.0.79：计时器（加号菜单新建的那种）的原始时长。>0 表示该条要精确到秒，
     // 读取时不能被 alignToMinute() 抹掉尾数（普通倒计时仍按老规矩对齐整分）。
     var timerDurationMillis: Long = 0L,
+    // v1.0.0.121：内置倒计时「归零后是否删除」。true = 归零即从列表删掉、写不可找回标记，
+    // 重装 / 覆盖安装 / 「找回小内置」都不会再把它带回来；false（默认）= 归零后照旧保留。
+    // 普通倒计时用不上这一格，保存时一律落 false。
+    var deleteOnDone: Boolean = false,
 ) {
     /** 是否为系统内置倒计时（当日 / 当月 / 华都云境悦府 / GTA6）——内置项不可删除 */
     fun isBuiltIn(): Boolean = builtIn != BuiltIn.NONE
