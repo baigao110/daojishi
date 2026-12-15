@@ -34,6 +34,9 @@ class UpdateActivity : Activity() {
     private lateinit var currentInfo: UpdateManager.UpdateInfo
     private var downloadStarted = false
     private val handler = Handler(Looper.getMainLooper())
+    // v1.0.0.123：「这次先忽略」是提示态专属按钮，进下载态必须一起收掉，
+    // 否则更新提示页下载时残留两个按钮，与「关于」页下载框（单一「取消下载」）样式不一致。
+    private var ignoreBtn: Button? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -65,7 +68,7 @@ class UpdateActivity : Activity() {
         // 「忽略更新」：点一下把这次提示当成「已是最新版本」处理，但**不**永久忽略——
         // 下次手动「检查更新」会重新拉取远程版本，依旧会发现新版本并再次弹出提示框。
         val btnRow = card.negative.parent as LinearLayout
-        val ignoreBtn = Button(this).apply {
+        val ignore = Button(this).apply {
             text = "这次先忽略"
             textSize = 15f
             setTextColor(card.negative.currentTextColor)
@@ -79,7 +82,8 @@ class UpdateActivity : Activity() {
                 finish()
             }
         }
-        btnRow.addView(ignoreBtn, 1)  // 插在「稍后再说」与「立即更新」之间
+        ignoreBtn = ignore
+        btnRow.addView(ignore, 1)  // 插在「稍后再说」与「立即更新」之间
 
         // 卡片自己吃掉点击，别穿透到空白处把页面关掉
         card.root.isClickable = true
@@ -142,6 +146,9 @@ class UpdateActivity : Activity() {
         card.host.addView(tv)
         card.title.text = "正在下载 v${info.name}…"
         card.negative.visibility = View.GONE
+        // v1.0.0.123：「这次先忽略」只在提示态有意义，进下载态一并收掉，
+        // 使这里与「关于」页下载框（showStyledDialog 单按钮）样式完全一致。
+        ignoreBtn?.visibility = View.GONE
         // v1.0.0.108 覆盖版：与提示页「这次先忽略」区分语义 —— 下载中这个按钮明确是中止下载
         card.positive.text = "取消下载"
         card.positive.setOnClickListener {
