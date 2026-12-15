@@ -170,6 +170,31 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp" />
 
+            <!-- v1.0.0.121：「归零后是否删除」—— 墨水屏版同样是白底黑字，字号与主版对齐 -->
+            <LinearLayout
+                android:id="@+id/deleteOnDoneBlock"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="归零后是否删除"
+                    android:textColor="#FF000000"
+                    android:textSize="14sp"
+                    android:textStyle="bold"
+                    android:layout_marginTop="16dp" />
+
+                <Spinner
+                    android:id="@+id/deleteOnDoneSpinner"
+                    style="@style/GlassSpinner"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp" />
+            </LinearLayout>
+
             <!-- v162：「内置档位」这一级整个收掉了（v161 加的 builtInKindLabel / builtInKindSpinner
                  一并删掉），内置这一档由这条自己原来的类型定。 -->
 
