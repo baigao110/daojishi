@@ -170,6 +170,33 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp" />
 
+            <!-- v1.0.0.121：「归零后是否删除」—— 只给内置倒计时摆，挑「是」归零后直接删掉
+                 该内置倒计时且重装 / 覆盖安装都找不回；挑「否」归零后照旧保留。
+                 与上面「是否循环」同一套 GlassSpinner 样式和小标题，默认收起由代码按类型亮出。 -->
+            <LinearLayout
+                android:id="@+id/deleteOnDoneBlock"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="归零后是否删除"
+                    android:textColor="#00FFFF"
+                    android:textSize="13sp"
+                    android:textStyle="bold"
+                    android:layout_marginTop="16dp" />
+
+                <Spinner
+                    android:id="@+id/deleteOnDoneSpinner"
+                    style="@style/GlassSpinner"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp" />
+            </LinearLayout>
+
             <!-- v162：「内置档位」这一级整个收掉了（v161 加的 builtInKindLabel / builtInKindSpinner
                  一并删掉），内置这一档由这条自己原来的类型定。 -->
 
