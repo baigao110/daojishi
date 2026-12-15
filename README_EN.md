@@ -23,10 +23,14 @@ so you only need to glance at it to check how much time is left.
 
 ---
 
-## Current Version & Recent Updates (v1.0.0.121)
+## Current Version & Recent Updates (v1.0.0.123)
 
-> Latest version: **v1.0.0.121** (versionCode 254). Download the latest APK from
+> Latest version: **v1.0.0.123** (versionCode 255). Download the latest APK from
 > [Releases](https://github.com/baigao110/daojishi/releases/latest) and install directly.
+
+What changed in v1.0.0.123:
+
+- **Unified download-page style**: when you tap **Update now** on the "new version available" page, the "Ignore this time" button from the prompt state used to linger, leaving two buttons — "Ignore this time" + "Cancel download". Starting a download from the About page, however, showed only a single **Cancel download** button, so the two download pages looked different. Both download pages now show a single **Cancel download** button with identical styling. Just install over the existing version.
 
 What changed in v1.0.0.121:
 
