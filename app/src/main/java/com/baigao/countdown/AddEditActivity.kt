@@ -2,6 +2,7 @@ package com.baigao.countdown
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Color
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Bundle
@@ -25,6 +26,9 @@ private const val BUILT_IN_LABEL = "内置倒计时"
 // v163：「是否循环」下拉框那两格文案（选中位 0 = 归零就停住 / 1 = 归零重新计时）
 private const val LOOP_NO = "否（归零就停住）"
 private const val LOOP_YES = "是（归零重新计时）"
+// v1.0.0.121：「归零后是否删除」那两格文案（选中位 0 = 保留 / 1 = 删除且不可找回）
+private const val DELETE_ON_DONE_NO = "否（归零后保留）"
+private const val DELETE_ON_DONE_YES = "是（归零后删除）"
 
 class AddEditActivity : Activity() {
 
@@ -155,6 +159,16 @@ class AddEditActivity : Activity() {
         val builtInSpinner = findViewById<Spinner>(R.id.builtInSpinner)
         // v163：「是否循环」下拉框 —— 挑「是」归零就重新起一轮，挑「否」归零就停住
         val loopSpinner = findViewById<Spinner>(R.id.loopSpinner)
+        // v1.0.0.121：「归零后是否删除」下拉框（只给内置倒计时摆）——挑「是」归零后
+        // 这条内置倒计时直接删掉、重装 / 覆盖安装都找不回；挑「否」归零后照旧保留。
+        // 外观与「是否循环」等下拉框完全一致（GlassSpinner + 同样的青色小标题）。
+        val deleteOnDoneBlock = findViewById<View>(R.id.deleteOnDoneBlock)
+        val deleteOnDoneSpinner = findViewById<Spinner>(R.id.deleteOnDoneSpinner)
+        deleteOnDoneSpinner.adapter = ArrayAdapter(
+            this, android.R.layout.simple_spinner_item,
+            listOf(DELETE_ON_DONE_NO, DELETE_ON_DONE_YES)
+        ).also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+        deleteOnDoneSpinner.setSelection(if (c?.deleteOnDone == true) 1 else 0)
         val soundBlock = findViewById<View>(R.id.soundBlock)
         // ⚠️ v159：「100年内倒计时」那一档整个删了，v158 补的那颗「启用自定义提示音」
         // v159：「100年内倒计时」连带的那颗「启用自定义提示音」开关（它外面那一行 + 里头的 Switch）
@@ -339,6 +353,10 @@ class AddEditActivity : Activity() {
             // v199：换到别的类型就把这一块收起来，别让「每 X 提醒一次」挂在别的倒计时上
             pickupRemindBlock.visibility =
                 if (pickedBuiltIn == BuiltIn.NOV22) View.VISIBLE else View.GONE
+            // v1.0.0.121：「归零后是否删除」只在内置倒计时这一档摆出来；
+            // 换成普通倒计时就整块收掉，保存时也一律按「不删」落盘。
+            deleteOnDoneBlock.visibility =
+                if (pickedBuiltIn != BuiltIn.NONE) View.VISIBLE else View.GONE
         }
 
         /**
@@ -498,7 +516,11 @@ class AddEditActivity : Activity() {
         }
 
 
-        saveBtn.setOnClickListener {
+        /**
+         * v1.0.0.121：真正落盘的那一刀。勾了「归零后删除」时先弹确认框（见下方 saveBtn），
+         * 点了框里的「是」才带着 deleteOnDoneNow = true 走到这里。
+         */
+        fun performSave(deleteOnDoneNow: Boolean) {
             val list = CountdownStore.load(this)
             // 目标时刻一律取顶部那套「目标日期 / 目标时间」
             val target = Calendar.getInstance().apply {
@@ -562,6 +584,8 @@ class AddEditActivity : Activity() {
                     // v163：循环 —— 归零要不要重新起一轮，以及这一轮的时长
                     existing.loop = loopNow
                     existing.loopSpan = loopSpan
+                    // v1.0.0.121：归零后删除（内置项）—— 落盘后由归零回收按这条标记删掉且不可找回
+                    existing.deleteOnDone = deleteOnDoneNow
                 }
             } else {
                 // 同类型内置项、或者同名的那条已经躺在列表里了：这一下不许再生成，
@@ -577,7 +601,7 @@ class AddEditActivity : Activity() {
                         "该倒计时已存在，生成失败！",
                         Toast.LENGTH_SHORT
                     ).show()
-                    return@setOnClickListener
+                    return
                 }
                 list.add(
                     Countdown(
@@ -601,7 +625,9 @@ class AddEditActivity : Activity() {
                         // v163：循环（归零重新计时）与内置项那颗「启用自定义提示音」开关
                         loop = loopNow,
                         loopSpan = loopSpan,
-                        soundEnabled = soundOn
+                        soundEnabled = soundOn,
+                        // v1.0.0.121：归零后删除（内置项）
+                        deleteOnDone = deleteOnDoneNow
                     )
                 )
             }
@@ -626,6 +652,36 @@ class AddEditActivity : Activity() {
             }
             setResult(Activity.RESULT_OK)
             finish()
+        }
+
+        // v1.0.0.121：勾了「归零后删除」才弹确认框，措辞与其他内置说明框同一套玻璃风格。
+        // 框里点「是」= 按内置倒计时存下，归零后删掉且重装 / 覆盖安装都找不回；
+        // 点「否」= 撤销这次保存，留在编辑页（选项本身挑「否」则根本不弹这个框、直接保留）。
+        saveBtn.setOnClickListener {
+            val wantDelete = pickedBuiltIn != BuiltIn.NONE &&
+                deleteOnDoneSpinner.selectedItemPosition == 1
+            if (!wantDelete) {
+                performSave(false)
+                return@setOnClickListener
+            }
+            val name = titleEt.text.toString().trim()
+                .ifBlank { BuiltIn.nameOf(pickedBuiltIn) }
+            UpdateManager.showStyledDialog(
+                activity = this,
+                title = "归零后删除提醒",
+                positiveText = "是",
+                negativeText = "否",
+                onPositive = { performSave(true) }
+            ) { host ->
+                val tv = TextView(this)
+                tv.text = "添加该${name}倒计时为内置倒计时，删除后重装/覆盖安装将不能找回，是否继续？"
+                tv.setTextColor(Color.parseColor("#FFE4EEFF"))
+                tv.textSize = 14f
+                tv.setLineSpacing(0f, 1.45f)
+                tv.setShadowLayer(2f, 0f, 1f, Color.parseColor("#CC000000"))
+                tv.setPadding(8, 8, 8, 8)
+                host.addView(tv)
+            }
         }
         cancelBtn.setOnClickListener { finish() }
     }
