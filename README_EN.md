@@ -23,16 +23,20 @@ so you only need to glance at it to check how much time is left.
 
 ---
 
-## Current Version & Recent Updates (v1.0.0.119)
+## Current Version & Recent Updates (v1.0.0.121)
 
-> Latest version: **v1.0.0.119** (versionCode 253). Download the latest APK from
+> Latest version: **v1.0.0.121** (versionCode 254). Download the latest APK from
 > [Releases](https://github.com/baigao110/daojishi/releases/latest) and install directly.
+
+What changed in v1.0.0.121:
+
+- **Persistent "not taken yet" reminder only from the dose time onward**: if your dose is set for 9:00 AM, the persistent reminder appears at 9:00; if set for 10:00, it appears at 10:00 — before that time (including just after midnight) nothing is shown. Once the time is due and you still haven't tapped **Today's dose taken**, the notification stays in the shade (swiping or clearing won't remove it); tap it to open the medicine calendar and tap **Today's dose taken** to dismiss, and it clears automatically at midnight. With multiple daily doses, the first dose time is used. Everything else (cloud backup/restore, video subtitles, themes) is unchanged. Just install over the existing version.
 
 What changed in v1.0.0.119:
 
 - **Cloud medicine records across devices and platforms**: no backup code, token, or manual address needed — every device shares the same cloud space. Tap **Backup** on one device, then tap **Restore** on another device (or after reinstalling) to see the same backup and restore it in one tap; normal / makeup flags and each entry's exact time are preserved. The existing token-free Backup / Restore / Delete flow is unchanged, and the e-ink flavor shares the same cloud. Just install over the existing version.
 
-What changed in v1.0.0.118:
+Earlier (v1.0.0.118):
 
 - **Persistent "not taken yet" medicine reminder**: until you tap **Today's dose taken** in the medicine calendar, a **persistent notification** stays in the shade — swiping left/right or clearing notifications won't remove it. Tap the notification to open the medicine calendar, then tap **Today's dose taken** and the persistent notification disappears immediately. It is also cleared automatically at midnight, so yesterday's notice never carries over. Enabled by default after upgrade; you can still turn it off with the "Persistent medicine notification" switch in About. Just install over the existing version.
 - **Update page layout**: the version block now reads **Current version → Release date → Latest version**, with the remote latest version shown right below the release date, so you can see at a glance which version you have and which one you are updating to. Just install over the existing version.
