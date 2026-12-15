@@ -345,6 +345,19 @@ object MedicineReminder {
         return doseTimes(ctx).map { (h, m) -> baseDay + (h * 60 + m) * 60_000L }
     }
 
+    /**
+     * v1.0.0.121：今天第一剂吃药的毫秒时刻。
+     * 「今日未吃药」常驻提醒只在这个时刻到达后才挂；未到点（含零点刚过）一律不挂。
+     * 多剂时取最早一剂——第一剂都没到，谈不上「今日未吃药」。
+     */
+    private fun firstDoseMillisToday(ctx: Context): Long = todayDoseMillis(ctx).minOrNull()
+        ?: Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, hour(ctx))
+            set(Calendar.MINUTE, minute(ctx))
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
     /** 第 i 次服药的标记（① / ② / ③ / ④），在日历与提醒里区分不同次数。 */
     fun doseMarker(i: Int): String = arrayOf("①", "②", "③", "④").getOrElse(i) { "${i + 1}." }
 
@@ -1274,17 +1287,20 @@ object MedicineReminder {
 
     /**
      * v1.0.0.118：今日未吃药 → 挂一条划不掉的常驻提醒；已吃药 / 开关关了 / 零点抑制窗口内 → 收掉。
+     * v1.0.0.121：还要过了今天第一剂吃药时间才挂——没到吃药点就不打扰，到点才挂出常驻条。
      * 点击通知只进吃药日历，**不自动消失**；只有日历里点「今天已吃药」才由 setTaken() 收掉。
      */
     private fun syncResidentNotification(ctx: Context) {
+        val now = System.currentTimeMillis()
         val suppressedAt = try {
             prefs(ctx).getLong(KEY_RESIDENT_SUPPRESSED_AT, 0L)
         } catch (e: Throwable) {
             0L
         }
-        val inMidnightWindow = suppressedAt > 0L &&
-                System.currentTimeMillis() - suppressedAt in 0..MIDNIGHT_SUPPRESS_MS
-        if (!isResidentOn(ctx) || isTaken(ctx) || inMidnightWindow) {
+        val inMidnightWindow = suppressedAt > 0L && now - suppressedAt in 0..MIDNIGHT_SUPPRESS_MS
+        // v1.0.0.121：第一剂吃药时间之前（00:00 到首个吃药点之间）不挂常驻提醒
+        val beforeDoseTime = now < firstDoseMillisToday(ctx)
+        if (!isResidentOn(ctx) || isTaken(ctx) || inMidnightWindow || beforeDoseTime) {
             cancelResidentNotification(ctx)
             return
         }
