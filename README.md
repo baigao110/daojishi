@@ -22,7 +22,7 @@
 
 ## 当前版本与最近更新（v1.0.0.123）
 
-> 最新版本：**v1.0.0.123**（versionCode 258）。从 [Releases](https://github.com/baigao110/daojishi/releases/latest) 下载最新 APK 直接安装即可。
+> 最新版本：**v1.0.0.123**（versionCode 255）。从 [Releases](https://github.com/baigao110/daojishi/releases/latest) 下载最新 APK 直接安装即可。
 
 本轮（v1.0.0.123）主要改动：
 
