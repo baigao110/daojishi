@@ -163,6 +163,8 @@ class AboutActivity : Activity() {
         changelogBtn.setOnClickListener { UpdateManager.showChangelog(this) }
         helpBtn.setOnClickListener { UpdateManager.showHelp(this) }
         disclaimerBtn.setOnClickListener { DisclaimerManager.show(this) }
+        // v1.0.0.125: 新手指引，随时可重看全部功能演示
+        findViewById<Button>(R.id.guideBtn).setOnClickListener { GuideActivity.start(this) }
         // 手动点「检查更新」属于用户主动要看，强制弹页面
         updateBtn.setOnClickListener { checkUpdate(forceDialog = true, forcePage = true) }
 
