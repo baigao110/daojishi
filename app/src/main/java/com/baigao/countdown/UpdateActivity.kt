@@ -57,8 +57,7 @@ class UpdateActivity : Activity() {
         val sizeText = UpdateManager.sizeLabel(info.apkSize)
         card = UpdateManager.buildStyledCard(
             activity = this,
-            title = if (info.num <= UpdateManager.versionToNumber(UpdateManager.currentVersionName(this)))
-                "重新安装 v${info.name}" else "发现新版本啦 v${info.name}",
+            title = "发现新版本啦 v${info.name}",
             // v1.0.0.93：按钮上直接写明 APK 总大小，不用点进去才看到
             positiveText = if (info.apkSize > 0) "马上更新（$sizeText）" else "马上更新",
             negativeText = "等会儿再说",
