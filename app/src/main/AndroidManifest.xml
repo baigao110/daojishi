@@ -55,11 +55,6 @@
             android:name=".AboutActivity"
             android:exported="false" />
 
-        <!-- v1.0.0.125：新手指引（纯演示页，不落地任何数据） -->
-        <activity
-            android:name=".GuideActivity"
-            android:exported="false" />
-
         <!-- v1.0.0.83：计时器卡片上的「视频」按钮打开这一页，随机播放相声 / 小品到计时器归零 -->
         <activity
             android:name=".VideoTimerActivity"
