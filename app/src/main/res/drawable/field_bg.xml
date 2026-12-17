@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 添加/编辑倒计时页的输入框底板：深色圆角 + 淡描边，与「关于」页的深色风格一致。 -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@drawable/glass_field" />
+</layer-list>
