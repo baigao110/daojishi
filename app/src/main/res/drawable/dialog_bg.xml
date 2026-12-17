@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- 更新弹窗 / 更新日志 共用的容器：与「关于」页一致的深色风格（深色圆角底 + 青色标题 + 青色胶囊按钮）。 -->
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:drawable="@drawable/glass_card_strong" />
-</layer-list>
