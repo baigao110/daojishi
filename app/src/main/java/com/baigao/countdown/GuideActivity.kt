@@ -28,7 +28,7 @@ import android.widget.TextView
 class GuideActivity : Activity() {
 
     private data class Section(val head: String, val lines: List<String>)
-    private data class Page(val title: String, val sections: List<Section>)
+    private data class Page(val title: String, val sections: List<Section>, val demo: Boolean = false)
 
     /** 引导页内容：涵盖主版倒计时的所有功能。 */
     private val pages: List<Page> = listOf(
@@ -43,9 +43,18 @@ class GuideActivity : Activity() {
                 "③ 想要时时刻刻看到，就把它「展开」到悬浮窗 / 锁屏通知。"
             )),
             Section("本次演示包含", listOf(
-                "添加与编辑、内置倒计时、卡片按钮、排序与删除、悬浮窗、锁屏与常亮、吃药提醒、云端备份、计时器与视频、主题与显示模式、更新与设置 —— 共 11 站。"
+                "先走一遍「互动演示」——画面里会跳出光点，点它就有反馈，带你亲手走一遍新建内置倒计时的每一步；随后是十站图文讲解：添加与编辑、内置倒计时、卡片按钮、排序与删除、悬浮窗、锁屏与常亮、吃药提醒、云端备份、计时器与视频、主题与显示模式、更新与设置。"
             ))
         )),
+
+        // v1.0.0.125：互动演示台 —— UI 光点 → 吸引点击 → 得到反馈，重点走「新建内置倒计时」全流程。
+        // 整页是 GuideDemoView 自绘的模拟画面，点中光点只弹反馈、切画面，绝不写任何真实数据。
+        Page("互动演示 · 点光点走一遍", listOf(
+            Section("怎么玩", listOf(
+                "看画面里跳动的光点：它落在当前该点的位置，点它一下 → 弹出反馈、画面切到下一步的结果，跟着走完就能学会新建内置倒计时和各档功能。",
+                "整场演示全是画布上的模拟画面，不会真的添加 / 修改 / 删除任何数据，也不需要任何权限；走完点「完成演示」继续后面的图文讲解。"
+            ))
+        ), demo = true),
 
         Page("一、添加与编辑倒计时", listOf(
             Section("从哪进", listOf(
@@ -332,9 +341,31 @@ class GuideActivity : Activity() {
         prevBtn.isEnabled = index > 0
         nextBtn.text = if (index == pages.size - 1) "完成指引" else "下一步"
         contentBox.removeAllViews()
-        for (s in page.sections) {
-            contentBox.addView(sectionTitle(s.head))
-            for (line in s.lines) contentBox.addView(bodyLine(line))
+        if (page.demo) {
+            // 互动演示页：标题/进度由 demo 自己回调刷新，底部三颗按钮在演示时收起，
+            // 避免「下一步」与「点光点推进」两套推进方式打架。
+            prevBtn.visibility = View.GONE
+            skipBtn.visibility = View.GONE
+            nextBtn.visibility = View.GONE
+            val demo = GuideDemoView(this)
+            demo.layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(520)
+            ).apply { topMargin = dp(8) }
+            demo.onProgress = { cur, total, tip ->
+                progressTv.text = "互动演示 $cur / $total 步 · $tip"
+            }
+            demo.onDone = {
+                if (index < pages.size - 1) { index++; render() } else finish()
+            }
+            contentBox.addView(demo)
+        } else {
+            prevBtn.visibility = View.VISIBLE
+            skipBtn.visibility = View.VISIBLE
+            nextBtn.visibility = View.VISIBLE
+            for (s in page.sections) {
+                contentBox.addView(sectionTitle(s.head))
+                for (line in s.lines) contentBox.addView(bodyLine(line))
+            }
         }
         scroll.post { scroll.scrollTo(0, 0) }
     }
