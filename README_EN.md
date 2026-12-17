@@ -23,10 +23,14 @@ so you only need to glance at it to check how much time is left.
 
 ---
 
-## Current Version & Recent Updates (v1.0.0.123)
+## Current Version & Recent Updates (v1.0.0.125)
 
-> Latest version: **v1.0.0.123** (versionCode 255). Download the latest APK from
+> Latest version: **v1.0.0.125** (versionCode 256). Download the latest APK from
 > [Releases](https://github.com/baigao110/daojishi/releases/latest) and install directly.
+
+What changed in v1.0.0.125:
+
+- **New-user guide**: a brand-new "New User Guide" is here. A matching-style button on the About page opens it any time, and it also plays automatically once on a fresh install or when installing over an older version (it won't bother you again on the same version). The guide has 11 stops covering every feature of the Android app: adding & editing, built-in countdowns, the card button row, sorting & batch delete, the floating window, lock-screen notifications & keep-awake, medicine reminders, cloud backup, the timer & videos, themes & display modes, and updates & settings. It is a pure walkthrough — it never adds or changes any countdown data, and everything stays exactly as it was when you exit. Just install over the existing version.
 
 What changed in v1.0.0.123:
 
