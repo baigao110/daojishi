@@ -252,8 +252,6 @@ object UpdateManager {
          *  注意：必须排在 onResult 之前 —— 调用方用尾随 lambda 传 onResult，
          *  尾随 lambda 只能落在形参列表最后一位。 */
         forcePage: Boolean = false,
-        /** v1.0.0.123：手动点「检查更新」时允许重装/回退到远端版本（即使远端版本号不更高）。 */
-        reinstall: Boolean = false,
         onResult: ((UpdateInfo?) -> Unit)? = null
     ) {
         Thread {
@@ -263,10 +261,7 @@ object UpdateManager {
             }
             val info = fetch()
             handler.post {
-                // v1.0.0.123：「关于」页手动点检查更新时，允许重装/回退到远端版本
-                val usable = info != null && info.apkUrl.isNotBlank() &&
-                    (reinstall || info.num > CURRENT_VERSION_NUM)
-                val newest = if (usable) info else null
+                val newest = if (info != null && info.num > CURRENT_VERSION_NUM) info else null
                 onResult?.invoke(newest)
                 if (newest != null && notify) UpdateNotifier.notifyUpdate(activity, newest)
                 if (forceDialog && newest != null) showUpdateDialog(activity, newest, forcePage)
