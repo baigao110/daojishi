@@ -680,6 +680,8 @@ class MainActivity : Activity() {
         }
         // 首次安装或升级到新版本后，打开软件自动弹出一次免责声明（看过即记录，不再重复打扰）
         window.decorView.postDelayed({ DisclaimerManager.showOnLaunchIfNeeded(this) }, 300)
+        // v1.0.0.125: 新手指引 —— 首次安装 / 覆盖升级后自动演示一次（纯演示、不落地），放在免责声明之后打开
+        window.decorView.postDelayed({ GuideManager.showOnLaunchIfNeeded(this) }, 1400)
     }
 
     /**
