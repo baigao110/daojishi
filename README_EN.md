@@ -25,7 +25,7 @@ so you only need to glance at it to check how much time is left.
 
 ## Current Version & Recent Updates (v1.0.0.123)
 
-> Latest version: **v1.0.0.123** (versionCode 255). Download the latest APK from
+> Latest version: **v1.0.0.123** (versionCode 258). Download the latest APK from
 > [Releases](https://github.com/baigao110/daojishi/releases/latest) and install directly.
 
 What changed in v1.0.0.123:
