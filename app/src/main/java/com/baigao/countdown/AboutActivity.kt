@@ -164,7 +164,7 @@ class AboutActivity : Activity() {
         helpBtn.setOnClickListener { UpdateManager.showHelp(this) }
         disclaimerBtn.setOnClickListener { DisclaimerManager.show(this) }
         // 手动点「检查更新」属于用户主动要看，强制弹页面
-        updateBtn.setOnClickListener { checkUpdate(forceDialog = true, forcePage = true, reinstall = true) }
+        updateBtn.setOnClickListener { checkUpdate(forceDialog = true, forcePage = true) }
 
         // 「开启通知」：没权限就申请（Android 13+），老版本直接跳通知设置页
         notifyBtn.setOnClickListener {
@@ -577,7 +577,7 @@ class AboutActivity : Activity() {
         if (ignored != null) {
             statusTv.text = "已经是最新版本啦 v${UpdateManager.currentVersionName(this)}"
             updateBtn.text = "检查更新"
-            updateBtn.setOnClickListener { checkUpdate(forceDialog = true, forcePage = true, reinstall = true) }
+            updateBtn.setOnClickListener { checkUpdate(forceDialog = true, forcePage = true) }
             Toast.makeText(this, "已经是最新版本啦", Toast.LENGTH_SHORT).show()
         }
         refreshState()
@@ -597,13 +597,13 @@ class AboutActivity : Activity() {
         ScreenKeepOn.onPause(this)
     }
 
-    private fun checkUpdate(forceDialog: Boolean, forcePage: Boolean = false, reinstall: Boolean = false) {
+    private fun checkUpdate(forceDialog: Boolean, forcePage: Boolean = false) {
         if (checking) return
         checking = true
         updateBtn.isEnabled = false
         statusTv.text = "正在帮你看看有没有新版本..."
 
-        UpdateManager.check(this, forceDialog, forcePage = forcePage, reinstall = reinstall) { info ->
+        UpdateManager.check(this, forceDialog, forcePage = forcePage) { info ->
             checking = false
             updateBtn.isEnabled = true
             if (info == null) {
