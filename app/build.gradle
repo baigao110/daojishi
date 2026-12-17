@@ -11,8 +11,8 @@ android {
         applicationId 'com.baigao.countdown'
         minSdk 26
         targetSdk 34
-        versionCode 256
-        versionName '1.0.0.125'
+        versionCode 255
+        versionName '1.0.0.123'
     }
 
     // 墨水屏版：汉王 Clear6 Turbo（认证型号 PA6Q464），6 英寸 1448×1072
