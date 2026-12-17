@@ -23,14 +23,10 @@ so you only need to glance at it to check how much time is left.
 
 ---
 
-## Current Version & Recent Updates (v1.0.0.125)
+## Current Version & Recent Updates (v1.0.0.123)
 
-> Latest version: **v1.0.0.125** (versionCode 256). Download the latest APK from
+> Latest version: **v1.0.0.123** (versionCode 255). Download the latest APK from
 > [Releases](https://github.com/baigao110/daojishi/releases/latest) and install directly.
-
-What changed in v1.0.0.125:
-
-- **New-user guide (with interactive demo)**: a brand-new "New User Guide" is here. A matching-style button on the About page opens it any time, and it also plays automatically once on a fresh install or when installing over an older version (it won't bother you again on the same version). It opens with an **interactive demo**: a glowing light point hops onto the on-screen target — tap it and you get instant feedback plus the next step, walking you hands-on through creating a built-in countdown (tap + → pick the built-in type → confirm delete-on-zero → save), then on to card buttons, sorting & delete, the floating window, lock-screen notifications, medicine reminders, cloud backup, the timer & videos, themes & display, and updates & settings. After that, 11 illustrated stops cover every feature of the Android app. Every step shows the app’s real screens and buttons (add/edit page, confirm dialog, floating window, About, medicine calendar, timer — all the actual UI), with the light point hopping on the real controls. It is a pure demo — it never adds or changes any countdown data, and everything stays exactly as it was when you exit. Just install over the existing version.
 
 What changed in v1.0.0.123:
 
