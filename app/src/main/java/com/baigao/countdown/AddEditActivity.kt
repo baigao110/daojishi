@@ -63,7 +63,7 @@ class AddEditActivity : Activity() {
 
         // 顶部返回栏与标题：风格、交互与「关于」页一致
         findViewById<TextView>(R.id.pageTitle).text =
-            if (editId != null) "编辑小倒计时" else "添加小倒计时"
+            if (editId != null) "编辑小倒计时" else "添加倒计时"
         findViewById<TextView>(R.id.backBtn).setOnClickListener { finish() }
 
         val titleEt = findViewById<EditText>(R.id.etTitle)
@@ -132,7 +132,8 @@ class AddEditActivity : Activity() {
             animSpinner.setSelection(c.animStyle.coerceIn(0, AnimStyle.NAMES.size - 1))
             remarkEt.setText(c.remark)
         } else {
-            val cal = Calendar.getInstance().apply { add(Calendar.DAY_OF_MONTH, 1) }
+            // v1.0.0.123：新建倒计时的目标日期默认取今天（当前年月日），时间取当前时刻
+            val cal = Calendar.getInstance()
             datePicker.updateDate(
                 cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)
             )
@@ -664,8 +665,10 @@ class AddEditActivity : Activity() {
                 performSave(false)
                 return@setOnClickListener
             }
-            val name = titleEt.text.toString().trim()
-                .ifBlank { BuiltIn.nameOf(pickedBuiltIn) }
+            val typedName = titleEt.text.toString().trim()
+            // v1.0.0.123：名字为空时用内置档默认名；BuiltIn.nameOf 已自带「倒计时」结尾，
+            // 不能再拼一次「倒计时」，否则弹框会显示成「每小时倒计时倒计时」。
+            val name = if (typedName.isEmpty()) BuiltIn.nameOf(pickedBuiltIn) else typedName
             UpdateManager.showStyledDialog(
                 activity = this,
                 title = "归零后删除提醒",
@@ -674,7 +677,8 @@ class AddEditActivity : Activity() {
                 onPositive = { performSave(true) }
             ) { host ->
                 val tv = TextView(this)
-                tv.text = "添加该${name}倒计时为内置倒计时，删除后重装/覆盖安装将不能找回，是否继续？"
+                val subject = if (name.endsWith("倒计时")) name else "${name}倒计时"
+                tv.text = "添加该${subject}为内置倒计时，删除后重装/覆盖安装将不能找回，是否继续？"
                 tv.setTextColor(Color.parseColor("#FFE4EEFF"))
                 tv.textSize = 14f
                 tv.setLineSpacing(0f, 1.45f)
