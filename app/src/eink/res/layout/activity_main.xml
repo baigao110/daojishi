@@ -125,7 +125,7 @@
             android:clickable="true"
             android:focusable="true" />
 
-        <!-- 菜单项：添加小倒计时（青色玻璃圆钮，扇形排布） -->
+        <!-- 菜单项：添加倒计时（青色玻璃圆钮，扇形排布） -->
         <FrameLayout
             android:id="@+id/menuItemAdd"
             android:layout_width="40dp"
