@@ -668,9 +668,15 @@ class AddEditActivity : Activity() {
                 performSave(false)
                 return@setOnClickListener
             }
-            val name = titleEt.text.toString().trim()
-                .ifBlank { BuiltIn.nameOf(pickedBuiltIn) }
-                .removeSuffix("倒计时")
+            // 确认框只说「实际要添加的这一条内置倒计时」：
+            // 名字栏填了什么就照实显示什么（只去掉末尾重复的「倒计时」），
+            // 例如填「考试」就说「添加考试倒计时为内置倒计时」；
+            // 名字栏留空就只说「添加内置倒计时」，绝不再拿 pickedBuiltIn 的默认档
+            // （每小时倒计时）冒充当实际添加的那一条 —— 新建内置项一律默认 HOUR，
+            // 写「该每小时倒计时」是假的，用户要的是以实际添加的内置倒计时为准。
+            val typedName = titleEt.text.toString().trim().removeSuffix("倒计时")
+            val phrase = if (typedName.isEmpty()) "添加内置倒计时"
+                else "添加${typedName}倒计时为内置倒计时"
             UpdateManager.showStyledDialog(
                 activity = this,
                 title = "归零后删除提醒",
@@ -679,7 +685,7 @@ class AddEditActivity : Activity() {
                 onPositive = { performSave(true) }
             ) { host ->
                 val tv = TextView(this)
-                tv.text = "添加该${name}倒计时为内置倒计时，删除后重装/覆盖安装将不能找回，是否继续？"
+                tv.text = "$phrase，删除后重装/覆盖安装将不能找回，是否继续？"
                 tv.setTextColor(Color.parseColor("#FFE4EEFF"))
                 tv.textSize = 14f
                 tv.setLineSpacing(0f, 1.45f)
