@@ -30,7 +30,7 @@ so you only need to glance at it to check how much time is left.
 
 What changed in v1.0.0.123:
 
-- **Unified download-page style**: when you tap **Update now** on the "new version available" page, the "Ignore this time" button from the prompt state used to linger, leaving two buttons — "Ignore this time" + "Cancel download". Starting a download from the About page, however, showed only a single **Cancel download** button, so the two download pages looked different. Both download pages now show a single **Cancel download** button with identical styling. Just install over the existing version.
+- **Three small fixes on the Add Countdown page**: (1) the page title is now "添加倒计时" instead of "添加小倒计时"; (2) a new countdown now defaults its target date to today (current year/month/day) instead of tomorrow; (3) when the name is left blank and "delete at zero" is selected, the confirmation no longer repeats "每小时倒计时倒计时" — it now reads "添加该每小时倒计时为内置倒计时…". Everything else is unchanged; install over the existing version.
 
 What changed in v1.0.0.121:
 
