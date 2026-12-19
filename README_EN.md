@@ -30,6 +30,7 @@ so you only need to glance at it to check how much time is left.
 
 What changed in v1.0.0.123:
 
+- **"Delete on zero" confirmation now follows the actual built-in countdown you add**: when you add a built-in countdown and tick "Yes (delete on zero)", the old confirmation always said "Add this hourly countdown as a built-in countdown", which didn't match the name you actually typed (new built-ins default to the "hourly" slot). The confirmation now shows the name you typed (e.g. typing "Exam" says "Add the Exam countdown as a built-in countdown"), or just "Add built-in countdown" if the name is left blank. Also, adding a built-in countdown no longer fails with "same type already exists" — multiple entries of the same type are allowed and only exact-name duplicates are blocked; a new built-in's target time is automatically set to the next boundary. Just install over the existing version.
 - **Unified download-page style**: when you tap **Update now** on the "new version available" page, the "Ignore this time" button from the prompt state used to linger, leaving two buttons — "Ignore this time" + "Cancel download". Starting a download from the About page, however, showed only a single **Cancel download** button, so the two download pages looked different. Both download pages now show a single **Cancel download** button with identical styling. Just install over the existing version.
 
 What changed in v1.0.0.121:
