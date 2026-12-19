@@ -588,14 +588,15 @@ class AddEditActivity : Activity() {
                     existing.deleteOnDone = deleteOnDoneNow
                 }
             } else {
-                // 同类型内置项、或者同名的那条已经躺在列表里了：这一下不许再生成，
-                // 弹一句「该倒计时已存在，生成失败！」，什么都不存、直接留在这页。
-                // ⚠️ 内置类型一律一条：同类型的那条已经躺在列表里就别再造第二条
-                val dupBuiltIn = list.any { it.builtIn == finalBuiltIn }
+                // 同名（非空）的那条已经躺在列表里了：不许再造一条同名，弹一句
+                // 「该倒计时已存在，生成失败！」，什么都不存、直接留在这页。
+                // ⚠️ 旧版还拦「同类型内置项」，但内置档启动时已全部自动补齐，
+                // 于是「添加 → 内置倒计时」无论怎么填都被判成重复、永远存不进去。
+                // 现在同类型允许多条（起不同名字即可），只拦完全同名。
                 val dupTitle = list.any {
                     it.title == titleEt.text.toString().trim() && it.title.isNotEmpty()
                 }
-                if (finalBuiltIn != BuiltIn.NONE && (dupBuiltIn || dupTitle)) {
+                if (finalBuiltIn != BuiltIn.NONE && dupTitle) {
                     Toast.makeText(
                         this,
                         "该倒计时已存在，生成失败！",
@@ -603,8 +604,7 @@ class AddEditActivity : Activity() {
                     ).show()
                     return
                 }
-                list.add(
-                    Countdown(
+                val added = Countdown(
                         title = titleEt.text.toString(),
                         targetTime = target,
                         customColorArgb = colors[colorSpinner.selectedItemPosition],
@@ -629,7 +629,11 @@ class AddEditActivity : Activity() {
                         // v1.0.0.121：归零后删除（内置项）
                         deleteOnDone = deleteOnDoneNow
                     )
-                )
+                // 内置项的目标时刻交给系统按当前时刻重算成「下一个边界」，
+                // 否则新建时日期默认今天、时刻≈现在，勾了「归零后删除」的话
+                // 下一次 tick 就被当成已归零直接收割掉，看着像「加了又没了」。
+                if (finalBuiltIn != BuiltIn.NONE) added.refreshBuiltInTarget()
+                list.add(added)
             }
             CountdownStore.save(this, list)
             // v199：保存周期提醒的开关 / 间隔并按新配置重排闹钟。
