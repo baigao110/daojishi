@@ -97,7 +97,7 @@ class MainActivity : Activity() {
     private lateinit var orderPrefs: SharedPreferences
 
     /**
-     * 内置小倒计时的出厂顺序（越靠前走得越少）：每分钟 → 每5分钟、每10分钟、每半小时、
+     * 内置倒计时的出厂顺序（越靠前走得越少）：每分钟 → 每5分钟、每10分钟、每半小时、
      * 每小时、当日 → 每周 → 当月 → 11/22零点 → 11/22下午1点半 → 双12 → 今年 →
      * 除夕 → 春节初一 → 2026/2027 二十四节气 48 档（小寒打头）。
      * ⚠️ v1.0.0.65：GTA6 与双11 两档整体下线、不可找回（见 purgeRetiredBuiltIns）。
@@ -270,7 +270,7 @@ class MainActivity : Activity() {
         // v1.0.0.65：GTA6 / 双11 两档整体删除、不可找回（见 purgeRetiredBuiltIns）
         purgeRetiredBuiltIns()
         if (ensureBuiltInTimers()) CountdownStore.save(this, data)
-        // 内置小倒计时的顺序：拖过就按拖出来的顺序，没拖过就按出厂顺序（见 defaultBuiltInOrder）
+        // 内置倒计时的顺序：拖过就按拖出来的顺序，没拖过就按出厂顺序（见 defaultBuiltInOrder）
         applyBuiltInOrder()
         // 归零的华都云境悦府12~20日倒计时：自动删除并弹「已完成使命」提示（华都已整体删除，此处对残留项兜底）
         reapCompletedMissions()
@@ -1692,7 +1692,7 @@ class MainActivity : Activity() {
         if (c.isBuiltIn()) {
             // 内置倒计时也能改（v1.0.0.9 起），只是先问一句：点「继续」才进编辑页。
             showBuiltInNotice(
-                title = "要改内置小倒计时吗",
+                title = "要改内置倒计时吗",
                 message = "「${c.title}」是系统自带的小内置倒计时，名字、颜色、显示模式、跳秒动画、提示音、备注、时刻都能照常改。\n改完它还是内置倒计时，只是开始按你选的那个时刻走，不再自己跳到下一个整点。\n点「继续」就进编辑页，想放一放就点「先不了」。",
                 okText = "继续",
                 onOk = { openEditor(c) },
@@ -1727,7 +1727,7 @@ class MainActivity : Activity() {
         // 它一直是内置倒计时，收回列表后随时能「找回小内置」原样回来，点「继续」才收。
         if (c.isBuiltIn()) {
             showBuiltInNotice(
-                title = "要收起内置小倒计时吗",
+                title = "要收起内置倒计时吗",
                 message = "「${c.title}」是系统自带的小内置倒计时，收起来只是暂时从列表里拿掉，它的内置身份一直都在。\n收起前会把你配好的东西（主题颜色、显示模式、跳秒动画、提示音、悬浮窗显隐这些）一起存成快照，之后点加号菜单里的「找回小内置」就能原样找回来。\n点「继续」就收起它，舍不得就点「先留着」。",
                 okText = "继续",
                 onOk = { removeBuiltInEntry(c) },
@@ -1736,8 +1736,8 @@ class MainActivity : Activity() {
             return
         }
         val dlg = AlertDialog.Builder(this)
-            .setTitle("要和小倒计时说拜拜吗")
-            .setMessage("要把「${c.title}」这个小倒计时收起来吗？它会舍不得你呢～\n（收起后就不显示在列表里啦）")
+            .setTitle("要和倒计时说拜拜吗")
+            .setMessage("要把「${c.title}」这个倒计时收起来吗？它会舍不得你呢～\n（收起后就不显示在列表里啦）")
             .setPositiveButton("好呀，收起") { _, _ -> removeEntry(c) }
             .setNegativeButton("先留着", null)
             .show()
@@ -2135,7 +2135,7 @@ class MainActivity : Activity() {
             }
             AlertDialog.Builder(this)
                 .setTitle("小内置都在")
-                .setMessage("内置小倒计时都乖乖在列表里啦。\n想让它们回到出厂顺序（每分钟 → 每5/10分钟 → 每半小时 → 每小时 → 当日 → 每周 → 当月 → 11/22零点 → 11/22下午1点半 → 双12 → 今年）就点「主界面默认排序」。")
+                .setMessage("内置倒计时都乖乖在列表里啦。\n想让它们回到出厂顺序（每分钟 → 每5/10分钟 → 每半小时 → 每小时 → 当日 → 每周 → 当月 → 11/22零点 → 11/22下午1点半 → 双12 → 今年）就点「主界面默认排序」。")
                 .setPositiveButton("主界面默认排序") { _, _ -> restoreDefaultOrder() }
                 .setNegativeButton("先留着", null)
                 .show()
@@ -2165,7 +2165,7 @@ class MainActivity : Activity() {
             }
         ) { host ->
             host.addView(TextView(this).apply {
-                text = "勾选想找回的小倒计时，确定后按删掉之前的设置（主题、模式、动画、提示音这些）还原哦。"
+                text = "勾选想找回的倒计时，确定后按删掉之前的设置（主题、模式、动画、提示音这些）还原哦。"
                 setTextColor(Color.parseColor("#FFE4EEFF"))
                 textSize = 13f
                 setLineSpacing(0f, 1.3f)
@@ -2191,7 +2191,7 @@ class MainActivity : Activity() {
 
             if (missing.isEmpty()) {
                 host.addView(TextView(this).apply {
-                    text = "内置小倒计时都乖乖在列表里啦"
+                    text = "内置倒计时都乖乖在列表里啦"
                     setTextColor(Color.parseColor("#FFC6D5EF"))
                     textSize = 13f
                     setLineSpacing(0f, 1.25f)
@@ -2477,7 +2477,7 @@ class MainActivity : Activity() {
         val builtInCount = picked.count { it.isBuiltIn() }
         val what = if (picked.size == 1) "「${picked[0].title}」" else "挑好的这 ${picked.size} 个"
         val tip = if (builtInCount > 0)
-            "\n（里面有 $builtInCount 个是内置小倒计时，会一并存成快照，「找回小内置」还能原样捞回来）"
+            "\n（里面有 $builtInCount 个是内置倒计时，会一并存成快照，「找回小内置」还能原样捞回来）"
         else ""
         AlertDialog.Builder(this)
             .setTitle("要收起选中的吗")
