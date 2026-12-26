@@ -1091,7 +1091,7 @@ object CountdownFormatter {
         MODE_NAMES[normalizeMode(mode).coerceIn(0, MODE_NAMES.size - 1)]
 
     /**
-     * v1.0.0.123（versionCode 257）：内置倒计时的显示模式不再按周期重映射 ——
+     * v1.0.0.123（versionCode 258）：内置倒计时的显示模式不再按周期重映射 ——
      * 标准模式（0）在内置项上渲染为「x年x月x日x时x分x秒」（见 remaining() / yearMonthDayHms()），
      * 其余 11 档也全部按各自名字原样渲染，任意一个单位为 0 就不显示该单位。
      * 编辑页、主界面模式弹窗、悬浮窗模式循环三处统一列出全部 12 档，所见即所得。
@@ -1099,7 +1099,7 @@ object CountdownFormatter {
     fun effectiveMode(mode: Int, builtIn: Int): Int = normalizeMode(mode)
 
     /**
-     * v1.0.0.123（versionCode 257）：全部 12 种显示格式对内置倒计时与普通倒计时一律全开，
+     * v1.0.0.123（versionCode 258）：全部 12 种显示格式对内置倒计时与普通倒计时一律全开，
      * 不再按周期长短砍档位，也不再按 effectiveMode 去重 ——
      * 编辑页「显示模式」下拉框、主界面模式弹窗、悬浮窗模式循环三处清单完全一致。
      * 零值单位一律不显示（见 remaining()），所以短周期内置项也不会摆出「0周 / 0天 / 0时」。
@@ -1164,17 +1164,22 @@ object CountdownFormatter {
             if (d < 0) 0 else d
         }
         val eff = effectiveMode(mode, builtIn)
-        // v1.0.0.123（versionCode 257）：内置倒计时的「标准模式」按真实日历拆成
+        // v1.0.0.123（versionCode 258）：内置倒计时的「标准模式」按真实日历拆成
         // x年x月x日x时x分x秒，任意一个单位为 0 就不显示它；普通倒计时仍按「周天时分秒」。
         if (eff == MODE_STANDARD && builtIn != BuiltIn.NONE) {
             return yearMonthDayHms(targetTime, now, s, up)
         }
+        // v1.0.0.123（versionCode 258）：「零值单位不显示」只作用于多单位复合格式
+        // （标准 / 周天时分秒 / 天时分秒 / 天时分 / 时分秒 / 分秒），
+        // 单单位模式（时 / 分 / 秒 / 天 / 周 / 毫秒）必须照实显示自己的单位，
+        // 不足 1 天时「天数模式」显示「0天」、不足 1 周时「周模式」显示「0周」，
+        // 绝不能再被省略后回退成「0秒」。
         return when (eff) {
             0 -> weekDayHms(s)
-            1 -> omitZeroUnits(listOf(s / 3600 to "时"))
-            2 -> omitZeroUnits(listOf(s / 60 to "分"))
-            3 -> omitZeroUnits(listOf(s to "秒"))
-            4 -> omitZeroUnits(listOf(s / 86400 to "天"))
+            1 -> String.format("%d时", s / 3600)
+            2 -> String.format("%d分", s / 60)
+            3 -> String.format("%d秒", s)
+            4 -> String.format("%d天", s / 86400)
             5 -> hms(s)
             6 -> dayHms(s)
             7 -> dayHm(s)
@@ -1183,10 +1188,9 @@ object CountdownFormatter {
             10 -> weekDayHms(s)
             // v172：毫秒模式必须「真·毫秒」—— 主时钟是整秒对齐的，用它会把尾数抹平，
             // 显示成 185000 这种「秒×1000」的假毫秒；这里直接取当前真实时刻算剩余毫秒数。
-            11 -> omitZeroUnits(listOf(
-                (if (up) (now - targetTime).coerceAtLeast(0L)
-                else (targetTime - System.currentTimeMillis()).coerceAtLeast(0L)) to "毫秒"
-            ), "0毫秒")
+            11 -> String.format("%d毫秒",
+                if (up) (now - targetTime).coerceAtLeast(0L)
+                else (targetTime - System.currentTimeMillis()).coerceAtLeast(0L))
             else -> weekDayHms(s)
         }
     }
@@ -1204,7 +1208,7 @@ object CountdownFormatter {
     }
 
     /**
-     * v1.0.0.123（versionCode 257）：内置倒计时「标准模式」= x年x月x日x时x分x秒，
+     * v1.0.0.123（versionCode 258）：内置倒计时「标准模式」= x年x月x日x时x分x秒，
      * 任意一个单位为 0 就不显示该单位（如 3日5时8秒 / 20分30秒 / 30秒）。
      * 年 / 月 / 日按真实日历推算（跨闰年、大小月都准）；不足一天时走整秒算术快路径。
      */
@@ -1252,8 +1256,8 @@ object CountdownFormatter {
         ))
     }
 
-    /** v160：周模式只看还剩几个整周，天那截（<7天）不摆。 */
-    private fun week(s: Long): String = omitZeroUnits(listOf(s / (7L * 24 * 3600) to "周"))
+    /** v160：周模式只看还剩几个整周，天那截（<7天）不摆；不足一周照实显示「0周」。 */
+    private fun week(s: Long): String = String.format("%d周", s / (7L * 24 * 3600))
 
     private fun weekDayHms(s: Long): String {
         val weekSec = 7L * 24 * 3600
