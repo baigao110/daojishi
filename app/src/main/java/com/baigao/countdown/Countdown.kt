@@ -412,6 +412,17 @@ object BuiltIn {
         else -> ""
     }
 
+    /**
+     * v1.0.0.123（versionCode 266）：出厂卡片名。
+     * 跳年档按当前目标时刻带年份（如「2027年元旦倒计时」「2027年除夕倒计时」），
+     * 其余档照旧用 [nameOf] 的短名；[autoYearTitle] 传 0 仍返回不带年份的短名，
+     * 供「出厂短名」判定使用。
+     */
+    fun factoryTitle(type: Int): String {
+        val target = fixedTargetMillis(type)
+        return if (isAutoYear(type) && target != null) autoYearTitle(type, target) else nameOf(type)
+    }
+
     /** 除夕 / 春节初一 / 元旦不带年份的出厂备注，用来判定「这是默认备注、可以自动改年份」。 */
     fun plainRemark(type: Int): String = when (type) {
         CHUXI -> "距离除夕（农历腊月最后一天）"
@@ -758,26 +769,36 @@ data class Countdown(
         // 固定目标时间的内置项：直接取常量时刻
         val fixed = BuiltIn.fixedTargetMillis(builtIn)
         if (fixed != null) {
-            if (fixed == targetTime) return false
+            // v1.0.0.123（versionCode 266）：老数据（如 v265 出厂名「元旦倒计时」）覆盖安装时
+            // 目标尚未跳年，但名字仍缺年份 —— 补成「2027年元旦倒计时」并返回 true，
+            // 触发主界面 / 悬浮窗落盘与同步；用户自己起的自定义名字绝不动。
+            if (fixed == targetTime) {
+                return if (BuiltIn.isAutoYear(builtIn) &&
+                    title.isNotBlank() && title == BuiltIn.autoYearTitle(builtIn)
+                ) {
+                    title = BuiltIn.autoYearTitle(builtIn, fixed)
+                    true
+                } else false
+            }
             val oldTarget = targetTime
             targetTime = fixed
-            // v1.0.0.69 / v1.0.0.71：48 节气、除夕、春节初一归零跳到下一年时，
+            // v1.0.0.69 / v1.0.0.71 / v266：48 节气、除夕、春节初一、元旦归零跳到下一年时，
             // 标题和备注里的年份一起跟着新目标改（卡片、编辑页、悬浮窗都是同一份数据）。
             // 用户自己起的名字 / 写的备注不动：只有出厂名、默认备注
             // （或仍带着旧年份的那句）才换年份。
             if (BuiltIn.isAutoYear(builtIn)) {
                 val oldYear = BuiltIn.autoYearOf(builtIn, oldTarget)
                 val newYear = BuiltIn.autoYearOf(builtIn, fixed)
+                val oldPrefix = "${oldYear}年"
+                val newPrefix = "${newYear}年"
+                val shortName = BuiltIn.autoYearTitle(builtIn)
+                val yearTitle = BuiltIn.autoYearTitle(builtIn, fixed)
+                title = when {
+                    title.isBlank() || title == shortName -> yearTitle
+                    title.startsWith(oldPrefix) -> newPrefix + title.removePrefix(oldPrefix)
+                    else -> title
+                }
                 if (oldYear != newYear) {
-                    val oldPrefix = "${oldYear}年"
-                    val newPrefix = "${newYear}年"
-                    title = when {
-                        title.isBlank() -> BuiltIn.autoYearTitle(builtIn, fixed)
-                        title.startsWith(oldPrefix) -> newPrefix + title.removePrefix(oldPrefix)
-                        // 除夕 / 春节出厂短名不带年份，第一次确定目标时补上，之后随跳年替换
-                        title == BuiltIn.autoYearTitle(builtIn) -> BuiltIn.autoYearTitle(builtIn, fixed)
-                        else -> title
-                    }
                     val defaultRemark = BuiltIn.autoYearRemark(builtIn, oldTarget)
                     remark = when {
                         remark.isBlank() -> BuiltIn.autoYearRemark(builtIn, fixed)
