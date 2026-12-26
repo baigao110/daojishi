@@ -362,6 +362,10 @@ class FloatingView(
             data.displayMode = c.displayMode
             data.animStyle = c.animStyle
             data.remark = c.remark
+            // v1.0.0.123（versionCode 259）：备注是否自定义、目标是否手动指定都随编辑一起同步，
+            // 否则从悬浮窗进编辑页改完备注后，悬浮窗还按旧口径显示系统周期备注
+            data.remarkCustom = c.remarkCustom
+            data.builtInManual = c.builtInManual
             data.isVisible = c.isVisible
             data.paused = c.paused
             data.pausedAt = c.pausedAt
@@ -471,8 +475,11 @@ class FloatingView(
             val showBody = !collapsed
             timeRow.visibility = if (showBody) View.VISIBLE else View.GONE
             modeTv.visibility = if (showBody) View.VISIBLE else View.GONE
+            // v1.0.0.123（versionCode 259）：与 applyRemark() 同口径，内置项自定义备注 / 动态周期备注
+            // 在收缩 / 展开时保持一致，不再出现「展开有备注、收起又没了」
             remarkMain.visibility =
-                if (showBody && data.remark.isNotEmpty()) View.VISIBLE else View.GONE
+                if (showBody && data.remarkText(TimeFormatPref.is24Hour(context)).isNotBlank())
+                    View.VISIBLE else View.GONE
             collapseBtn.text = if (collapsed) "开" else "收"
             if (collapsed && drawerOpen) toggleDrawer()
             applyKeepScreenOn()
