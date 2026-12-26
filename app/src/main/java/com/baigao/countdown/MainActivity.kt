@@ -546,7 +546,7 @@ class MainActivity : Activity() {
             if (backup.title.isBlank()) backup.title = title
             if (backup.remark.isBlank()) backup.remark = remark
             backup.finished = false      // 重新计时，允许再次响铃
-            backup.builtInManual = false // 恢复出来的内置项回到系统周期（不再沿用用户指定的旧时刻）
+            // 恢复出来的内置项沿用删除前的「手动目标时刻」标记：自己指定过时刻的照旧按那一刻倒数，没指定过的回到系统周期
             backup
         } else {
             Countdown(
@@ -1908,6 +1908,12 @@ class MainActivity : Activity() {
             (t in removedBuiltIns
                 || data.none { it.builtIn == t })
                 && !CountdownStore.isMissionDone(this, t)
+        }.map { def ->
+            // 找回清单里显示删除时存下来的名字（新建内置 / 改名内置都会存快照）；
+            // 没有快照或名字空着时才退回出厂默认名，免得一律显示「每小时倒计时」
+            val saved = loadBuiltInBackup(def.first)
+            val title = saved?.title?.takeIf { it.isNotBlank() } ?: def.second
+            Triple(def.first, title, def.third)
         }
 
     /**
