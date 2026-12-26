@@ -141,7 +141,7 @@ class MainActivity : Activity() {
     /**
      * 内置倒计时的出厂顺序（越靠前走得越少）：每分钟 → 每5分钟、每10分钟、每半小时、
      * 每小时、当日 → 每周 → 当月 → 11/22零点 → 11/22下午1点半 → 双12 → 今年 →
-     * 除夕 → 春节初一 → 2026/2027 二十四节气 48 档（小寒打头）。
+     * 元旦 → 除夕 → 春节初一 → 2026/2027 二十四节气 48 档（小寒打头）。
      * ⚠️ v1.0.0.65：GTA6 与双11 两档整体下线、不可找回（见 purgeRetiredBuiltIns）。
      * ⚠️ v154 把 v151 那批（每2~9分钟、每2~23 小时，共 29 个档）整个下线了：出厂顺序与
      *    「倒计时类型」里都摘掉，老数据里的那几十条由 dropRetiredSteps() 启动即清。
@@ -164,6 +164,7 @@ class MainActivity : Activity() {
             BuiltIn.NOV22, BuiltIn.NOV22_1330,  // v199：当月之后；v1.0.0.65 起 GTA6 / 双11 已下线
             BuiltIn.DOUBLE_12,
             BuiltIn.YEAR,  // v165：今年倒计时
+            BuiltIn.NEW_YEAR_DAY,  // v265：元旦（紧跟今年、除夕之前），与除夕同款滚动跳年
             BuiltIn.CHUXI, BuiltIn.SPRING_FESTIVAL  // v210：紧跟今年，排在小寒等 48 档节气前面
         ) + (BuiltIn.JIEQI_2026_FIRST..BuiltIn.JIEQI_2027_LAST).toList()
 
@@ -185,6 +186,7 @@ class MainActivity : Activity() {
         BuiltIn.NOV22_1330 to "距离2026年11月22日13点30分",
         BuiltIn.DOUBLE_12 to "距离双12（12月12日 0点整）",
         BuiltIn.YEAR to "距离今年结束",
+        BuiltIn.NEW_YEAR_DAY to "距离元旦（公历1月1日）",
     ) + (BuiltIn.JIEQI_2026_FIRST..BuiltIn.JIEQI_2027_LAST).map { t ->
         t to "距离${BuiltIn.jieqiText(t)}"
     } + listOf(
@@ -570,7 +572,7 @@ class MainActivity : Activity() {
     private fun ensureBuiltInTimers(): Boolean {
         // 新补的内置项一律插到列表最前面，所以按出厂顺序「倒着」补：
         // 最后一个节气先插、第一个每分钟最后插，补完列表里内置项的顺序正好是
-        // 出厂顺序（见 defaultBuiltInOrder）：每分钟 → 每5/10分钟 → 每半小时 → 每小时 → 当日 → 每周 → 当月 → 11/22零点 → 11/22下午1点半 → 双12 → 今年 → 除夕 → 春节初一 → 2026/2027 二十四节气 48 档
+        // 出厂顺序（见 defaultBuiltInOrder）：每分钟 → 每5/10分钟 → 每半小时 → 每小时 → 当日 → 每周 → 当月 → 11/22零点 → 11/22下午1点半 → 双12 → 今年 → 元旦 → 除夕 → 春节初一 → 2026/2027 二十四节气 48 档
         var added = false
         for (t in defaultBuiltInOrder.reversed()) {
             val info = builtInInfo[t] ?: continue
@@ -2470,8 +2472,10 @@ class MainActivity : Activity() {
         // v1.0.0.70（210）：存过自定义排序的老设备，除夕 / 春节 + 48 节气会被「补齐」甩到队尾；
         // 把它们按出厂顺序整体插到「今年倒计时」后面，与新装 / 升级看到的顺序一致。
         if (custom.isNotEmpty()) {
-            val tail = m.filter { BuiltIn.isJieqi(it) || BuiltIn.isLunarNewYear(it) }
-                // v1.0.0.70：除夕 / 春节初一必须紧跟「今年」、排在小寒前，不受老设备自定义排序影响
+            val tail = m.filter {
+                BuiltIn.isJieqi(it) || BuiltIn.isLunarNewYear(it) || BuiltIn.isNewYearDay(it)
+            }
+                // v1.0.0.70 / v265：元旦 / 除夕 / 春节初一必须紧跟「今年」、排在小寒前，不受老设备自定义排序影响
                 .sortedBy { defaultBuiltInOrder.indexOf(it) }
             val yearAt = m.indexOf(BuiltIn.YEAR)
             if (tail.isNotEmpty() && yearAt >= 0 && tail.first() != m.getOrNull(yearAt + 1)) {
@@ -2534,7 +2538,7 @@ class MainActivity : Activity() {
         Toast.makeText(
             this,
             if (isDefault)
-                "小内置已经回到出厂顺序（每分钟开头，今年后接除夕 / 春节，再接节气）"
+                "小内置已经回到出厂顺序（每分钟开头，今年后接元旦 / 除夕 / 春节，再接节气）"
             else
                 "小内置现在是：\n$names",
             Toast.LENGTH_LONG
