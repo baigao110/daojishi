@@ -184,7 +184,7 @@ class MedicineCalendarActivity : Activity() {
                         sb.append("\n${i + 1}. ${b.timeText}")
                         sb.append("\n   正常吃药 ${b.normal} 天 · 补记吃药 ${b.makeup} 天")
                     }
-                    sb.append("\n\n现在是否要备份记录到云端，创建新的吃药备份记录？\n旧备份会保留，不会被覆盖。")
+                    sb.append("\n\n现在是否要备份记录到云端，创建新的吃药备份记录？\n旧备份会保留，不会被覆盖；若本机记录与云端某份完全相同，则不会重复创建。")
                     sb.append("\n所有设备共用同一个云端，换机 / 其它平台安装后点「恢复记录」即可取回，无需备份码或令牌。")
                     sb.toString()
                 }
@@ -332,6 +332,7 @@ class MedicineCalendarActivity : Activity() {
                 body.append("\n\n现在是否要从云端删除吃药记录？")
                 body.append("\n选择一个或几个吃药备份记录点击确定，完成吃药记录云端删除动作。")
                 body.append("\n只删云端备份，本机吃药日历里的记录不会变。")
+                body.append("\n内容完全相同的备份只显示一份，不重复列出。")
 
                 val boxes = ArrayList<CheckBox>()
                 UpdateManager.showStyledDialog(
