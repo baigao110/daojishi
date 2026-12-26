@@ -60,16 +60,10 @@ object CountdownStore {
             // UI 卡片 / 悬浮窗 / 锁屏通知立刻一起变柔，不必让用户手动重选颜色。
             customColorArgb = ThemeColors.normalize(o.optInt("customColorArgb", ThemeColors.ARGS[0])),
             displayMode = run {
-                val m = CountdownFormatter.normalizeMode(o.optInt("displayMode", 0))
-                // 当月 / 华都云境悦府 / GTA6 三档的「标准模式」自 v97 起改为「天时分秒模式」：
-                // 老数据绕机器一电平级成 6，显示、下拉框选中项、悬浮窗标题三者一致。
-                // 按类型已收掉的那些模式（当日倒计时的「天时分秒 / 天时分」、每小时与每半小时的
-                // 「小时模式 / 天时分秒 / 天时分」等）对旧数据一样生效，不在可选列表里就退回标准模式
-                val upgraded = if (m == CountdownFormatter.MODE_STANDARD && builtIn in intArrayOf(BuiltIn.MONTH, BuiltIn.HUADU, BuiltIn.GTA6, BuiltIn.NOV22, BuiltIn.NOV22_1330, BuiltIn.DOUBLE_12, BuiltIn.HUADU_20, BuiltIn.HUADU_21, BuiltIn.HUADU_28, BuiltIn.HUADU_15, BuiltIn.HUADU_16, BuiltIn.HUADU_17, BuiltIn.HUADU_18, BuiltIn.HUADU_19, BuiltIn.HUADU_12, BuiltIn.HUADU_13, BuiltIn.HUADU_14)) {
-                    CountdownFormatter.MODE_DAY_HMS
-                } else m
-                if (upgraded in CountdownFormatter.availableModes(builtIn)) upgraded
-                    else CountdownFormatter.MODE_STANDARD
+                // v1.0.0.123（versionCode 257）：内置倒计时全部 12 种显示格式全开、标准模式统一
+                // 渲染为「x年x月x日x时x分x秒」，旧的「标准模式自动升成天时分秒」迁移不再需要，
+                // 老数据存几号模式就照几号显示，避免把内置项锁死在 6 号看不到新的标准模式。
+                CountdownFormatter.normalizeMode(o.optInt("displayMode", 0))
             },
             animStyle = o.optInt("animStyle", AnimStyle.NONE),
             isVisible = o.optBoolean("isVisible", true),
