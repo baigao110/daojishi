@@ -324,15 +324,11 @@ class MedicineCalendarActivity : Activity() {
                     return@runOnUiThread
                 }
 
-                val body = StringBuilder("云端目前有 ${listed.backups.size} 个吃药备份记录：\n")
-                listed.backups.forEachIndexed { i, b ->
-                    body.append("\n${i + 1}. ${b.timeText}")
-                    body.append("\n   正常吃药 ${b.normal} 天 · 补记吃药 ${b.makeup} 天")
-                }
+                val body = StringBuilder("云端目前有 ${listed.backups.size} 个吃药备份记录，内容完全相同的备份只列一份。")
                 body.append("\n\n现在是否要从云端删除吃药记录？")
-                body.append("\n选择一个或几个吃药备份记录点击确定，完成吃药记录云端删除动作。")
+                body.append("\n勾选下面一份或几份吃药备份记录，点击「确定删除」即可完成云端删除。")
                 body.append("\n只删云端备份，本机吃药日历里的记录不会变。")
-                body.append("\n内容完全相同的备份只显示一份，不重复列出。")
+                body.append("\n每份备份在下方只显示一次，无需重复勾选。")
 
                 val boxes = ArrayList<CheckBox>()
                 UpdateManager.showStyledDialog(
