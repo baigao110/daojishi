@@ -129,16 +129,27 @@ class MainActivity : Activity() {
      * 内置项的名字 / 默认备注，按类型索引（顺序单独由 defaultBuiltInOrder 管）。
      * 名字一律取 BuiltIn.nameOf() —— 卡片、下拉框、恢复内置对话框三处不会各写一份编错。
      */
-    // v1.0.0.123（versionCode 259）：出厂默认备注统一取 BuiltIn.defaultRemark()，
-    // 与编辑页判定「用户有没有自己写备注」共用同一份，避免两处文案不一致
     private val builtInInfo = (listOf(
-        BuiltIn.MINUTE, BuiltIn.FIVE_MIN, BuiltIn.TEN_MIN, BuiltIn.HALF_HOUR,
-        BuiltIn.HOUR, BuiltIn.DAY, BuiltIn.WEEK, BuiltIn.WEDNESDAY_20,
-        BuiltIn.MONTH, BuiltIn.NOV22, BuiltIn.NOV22_1330, BuiltIn.DOUBLE_12,
-        BuiltIn.YEAR
-    ) + (BuiltIn.JIEQI_2026_FIRST..BuiltIn.JIEQI_2027_LAST).toList() + listOf(
-        BuiltIn.CHUXI, BuiltIn.SPRING_FESTIVAL
-    )).associate { t -> t to Pair(BuiltIn.nameOf(t), BuiltIn.defaultRemark(t)) }
+        BuiltIn.MINUTE to "距离本分钟结束",
+        BuiltIn.FIVE_MIN to "距离本5分钟结束",
+        BuiltIn.TEN_MIN to "距离本10分钟结束",
+        BuiltIn.HALF_HOUR to "距离本半小时结束",
+        BuiltIn.HOUR to "距离本小时结束",
+        BuiltIn.DAY to "距离今日结束",
+        BuiltIn.WEEK to "距离本周结束",
+        BuiltIn.WEDNESDAY_20 to "距离本周三晚上8点结束",
+        BuiltIn.MONTH to "距离本月结束",
+        BuiltIn.NOV22 to "距离2026年11月22日0点整",
+        BuiltIn.NOV22_1330 to "距离2026年11月22日13点30分",
+        BuiltIn.DOUBLE_12 to "距离双12（12月12日 0点整）",
+        BuiltIn.YEAR to "距离今年结束",
+    ) + (BuiltIn.JIEQI_2026_FIRST..BuiltIn.JIEQI_2027_LAST).map { t ->
+        t to "距离${BuiltIn.jieqiText(t)}"
+    } + listOf(
+        BuiltIn.CHUXI to "距离除夕（农历腊月最后一天）",
+        BuiltIn.SPRING_FESTIVAL to "距离春节初一（农历正月初一）"
+    )
+    ).associate { it.first to Pair(BuiltIn.nameOf(it.first), it.second) }
 
     // 多选删除
     private var multiSelectOn = false
