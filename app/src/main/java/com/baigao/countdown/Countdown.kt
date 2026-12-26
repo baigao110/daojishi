@@ -1052,7 +1052,7 @@ object CountdownFormatter {
     const val MODE_MILLIS = 11        // v171 毫秒模式：xx毫秒（整段剩余时间的毫秒数）
 
     val MODE_NAMES = arrayOf(
-        "标准模式",     // 0  xx周xx天xx时xx分xx秒
+        "标准模式",     // 0  内置=x年x月x日x时x分x秒 / 普通=xx周xx天xx时xx分xx秒（零值单位不显示）
         "小时模式",     // 1  xx时
         "分钟模式",     // 2  xx分
         "秒模式",       // 3  xx秒
@@ -1091,155 +1091,20 @@ object CountdownFormatter {
         MODE_NAMES[normalizeMode(mode).coerceIn(0, MODE_NAMES.size - 1)]
 
     /**
-     * 内置倒计时的周期长度决定哪个模式才有意义：
-     *
-     * - **每分钟倒计时**（最多 1 分钟）：「时 / 分」两截永远是 0，
-     *   所以「标准模式」直接给 **xx秒**；「分钟模式」同理没有意义。
-     * - **每 5 / 10 分钟倒计时**（最多 10 分钟）：「时」那截永远是 0，
-     *   v155 起「标准模式」直接给 **xx分xx秒**（原来是 **xx分**，秒那截藏在背后看不见）；
-     *   「时分秒模式」里恒 0 的「时」没意义。
-     * - **每小时 / 每半小时**（最多 1 小时）：v155 起「标准模式」给 **xx分xx秒**
-     *   （原来给 **xx时xx分xx秒**，1 小时里「时」那截只会是 0，摆出来纯占地方）；
-     *   「天数模式」同样没有意义，一并作废。
-     * - **当日倒计时**（最多 24 小时）：「标准模式」仍旧给 **xx时xx分xx秒**，不受上面那一条影响。
-     * - **每周倒计时**（目标 = 下周一 00:00，最多 7 天）：周永远是 0，
-     *   所以「标准模式」给 **xx天xx时xx分xx秒**。
-     *
-     * 其余倒计时、其余模式**一律原样返回**，行为不变（新增的「分秒模式」8 号同样原样返回）。
+     * v1.0.0.123（versionCode 257）：内置倒计时的显示模式不再按周期重映射 ——
+     * 标准模式（0）在内置项上渲染为「x年x月x日x时x分x秒」（见 remaining() / yearMonthDayHms()），
+     * 其余 11 档也全部按各自名字原样渲染，任意一个单位为 0 就不显示该单位。
+     * 编辑页、主界面模式弹窗、悬浮窗模式循环三处统一列出全部 12 档，所见即所得。
      */
-    fun effectiveMode(mode: Int, builtIn: Int): Int = when (builtIn) {
-        // 短周期内置项：周与天那两截永远是 0，所以「标准模式」不能直接给「时分秒」摆出恒 0 的「时」；
-        // 「天数模式」同样没有意义，一并作废
-        BuiltIn.MINUTE ->
-            if (mode == 0 || mode == 4) MODE_SECOND else mode   // 标准 / 天数 → 秒模式（最多 1 分钟）
-        BuiltIn.FIVE_MIN, BuiltIn.TEN_MIN ->
-            // v155：最多 10 分钟，「时」那截恒 0，秒得看得见 —— 原来走「分钟模式」只写 xx 分，
-            // 秒藏在背后（每5分钟看成「5分」，实际还剩 4 分 59 秒）。标准 / 天数 → 分秒模式（xx分xx秒）
-            if (mode == 0 || mode == 4) MODE_MINUTE_SECOND else mode
-        // 每半小时（最多 1 小时）：「标准模式」(0) 直接给「分秒模式」（xx分xx秒），
-        // 前面那截恒 0 的「时」去掉，看着干净；这条要排在 DAY / HOUR 那条前面
-        BuiltIn.HALF_HOUR ->
-            if (mode == 0 || mode == 4) MODE_MINUTE_SECOND else mode
-        BuiltIn.DAY ->
-            if (mode == 0 || mode == 4) MODE_HMS else mode   // 标准 / 天数 → 时分秒（当日最多 24 小时，「时」那截有数）
-        BuiltIn.HOUR ->
-            // v155：每小时（最多 1 小时）「时」那截只会是 0，标准模式从「时分秒」改成「分秒」（xx分xx秒），
-            // 与每 5 / 10 分钟、每半小时、每 2~9 分钟一个写法；
-            // 当日倒计时（最多 24 小时）「时」有数，仍归上面那一档走「时分秒」。
-            if (mode == 0 || mode == 4) MODE_MINUTE_SECOND else mode
-        BuiltIn.WEEK, BuiltIn.MONTH, BuiltIn.HUADU, BuiltIn.GTA6, BuiltIn.HUADU_20, BuiltIn.HUADU_21, BuiltIn.HUADU_28, BuiltIn.HUADU_15, BuiltIn.HUADU_16, BuiltIn.HUADU_17, BuiltIn.HUADU_18, BuiltIn.HUADU_19, BuiltIn.HUADU_12, BuiltIn.HUADU_13, BuiltIn.HUADU_14, BuiltIn.YEAR, BuiltIn.CHUXI, BuiltIn.SPRING_FESTIVAL, BuiltIn.DOUBLE_11, BuiltIn.DOUBLE_12, BuiltIn.HUADU_BUY, BuiltIn.NOV22, BuiltIn.NOV22_1330, BuiltIn.WEDNESDAY_20 ->
-            // 标准模式 → 天时分秒模式；v208：除夕 / 春节初一与今年倒计时同款；v160 起「周模式 9 / 周天时分秒模式 10」原样放行
-            if (mode == 0) 6 else mode
-        else -> {
-            // v151 起每 2~9 分钟（最多 9 分钟）「时」那截恒 0，v151 那会儿标准模式给「分钟模式」；
-            // v152 改成「分秒模式」（xx分xx秒），跟「每半小时」一个写法：秒要看得见。
-            // 每 2~23 小时（最多 23 小时）「时」有数，标准模式给「时分秒模式」—— 与每小时那档一致。
-            val st = BuiltIn.stepMinutes(builtIn)
-            when {
-                st <= 0 -> mode
-                // v152：这七个档（每2~9分钟）最多 9 分钟，「时」恒 0，
-                // 标准模式给「分秒模式」把秒摆出来 —— 原来是「分钟模式」，只写 xx 分，
-                // 秒那截藏在背后看不见（每2分钟看成「2分」，实际还剩 1 分 59 秒）。
-                st < 60 -> if (mode == 0 || mode == 4) MODE_MINUTE_SECOND else mode
-                else -> if (mode == 0 || mode == 4) MODE_HMS else mode
-            }
-        }
-    }
+    fun effectiveMode(mode: Int, builtIn: Int): Int = normalizeMode(mode)
 
     /**
-     * 该条目可选的模式号列表（编辑页的模式下拉框、悬浮窗与主界面的模式循环都按它走）。
-     * 短周期的内置项把「前面那截永远是 0」的几档收掉：
-     *
-     * - **每 2~9 分钟倒计时**（v151 新加的那七个，最多 9 分钟）：「时」恒 0，标准模式直接给「分秒模式」
-     *   （xx分xx秒）；可选档位是 标准（=分秒）/ 分钟 / 秒，跟「每半小时」一样。
-     * - **每分钟倒计时**（最多 1 分钟）：砍「分钟模式」（恒显示 0 分）、「时分秒模式」（恒 0 时）、
-     *   「分秒模式」（上一轮加过，这一轮撤掉了，1 分钟里它只会写成 0 分 30 秒这种）
-     *   以及「小时模式 / 天数模式 / 天时分秒 / 天时分模式」，只留 标准（= 秒）/ 秒。
-     * - **每 5 / 10 分钟倒计时**（最多 10 分钟）：砍「时分秒模式」（恒 0 时），
-     *   再叠上「小时模式 / 天数模式 / 天时分秒 / 天时分模式」，v155 起剩 标准（= 分秒）/ 分钟 / 秒。
-     * - **每半小时倒计时**（最多 1 小时）：砍「小时模式」（恒显示 0 时）、「天数模式」
-     *   （恒 0 天）以及「天时分秒 / 天时分模式」（开头那截恒 0 天），剩 标准（= 分秒）/ 分钟 / 秒。
-     * - **每小时倒计时**（最多 1 小时）：砍的与每半小时那三条一模一样，v155 起标准模式也是「分秒模式」，
-     *   于是 每 5 / 10 分钟、每半小时、每小时三档的可选档位完全一样：标准 / 分钟 / 秒。
-     * - **当日倒计时**（最多 24 小时）：砍「天数模式」加上「天时分秒 / 天时分模式」，
-     *   「小时模式」可以留（它能实实在在显示 x 时）。
-     * - 每月 / 华都云境悦府 / GTA6 / 普通倒计时（v160 起）十档全开，包括新加的
-     *   「周模式」（xx周）与「周天时分秒模式」（xx周xx天xx时xx分xx秒）；
-     * - 每周倒计时最长就 7 天、「周」那截恒 0，其余短周期内置更是永远到不了一周，
-     *   这两档对它们一律收掉（不然只会摆出一个干巴巴的「0周」）。
+     * v1.0.0.123（versionCode 257）：全部 12 种显示格式对内置倒计时与普通倒计时一律全开，
+     * 不再按周期长短砍档位，也不再按 effectiveMode 去重 ——
+     * 编辑页「显示模式」下拉框、主界面模式弹窗、悬浮窗模式循环三处清单完全一致。
+     * 零值单位一律不显示（见 remaining()），所以短周期内置项也不会摆出「0周 / 0天 / 0时」。
      */
-    fun availableModes(builtIn: Int): List<Int> {
-        val blocked = HashSet<Int>()
-        // v160：周那两档只有「多月头」的（每月 / 华都云境悦府 / GTA6）和你自己建的普通倒计时用得上
-        //   —— 它们最长都得现几天、甚至几个月，「周」那截有数；
-        //   每周倒计时最长就 7 天，「周」恒 0，短周期那几个（每5分钟 / 每小时 / 当日 …）更是
-        //   永远到不了一周，摆出来只会是干巴巴一个「0周」，所以一律收掉。
-        if (builtIn != BuiltIn.MONTH && builtIn != BuiltIn.HUADU &&
-            builtIn != BuiltIn.GTA6 &&
-            builtIn != BuiltIn.HUADU_20 &&  // 本轮：华都云境悦府20日倒计时与 GTA6 同款（周那截有数）
-            builtIn != BuiltIn.HUADU_15 && builtIn != BuiltIn.HUADU_16 &&
-            builtIn != BuiltIn.HUADU_17 && builtIn != BuiltIn.HUADU_18 &&
-            builtIn != BuiltIn.HUADU_19 &&  // 本轮：华都云境悦府15~19日倒计时与 GTA6 同款（周那截有数）
-            builtIn != BuiltIn.HUADU_12 && builtIn != BuiltIn.HUADU_13 && builtIn != BuiltIn.HUADU_14 &&  // 本轮：华都云境悦府12~14日倒计时与 GTA6 同款（周那截有数）
-            builtIn != BuiltIn.HUADU_21 && builtIn != BuiltIn.HUADU_28 &&  // 本轮：华都云境悦府21/28日星期三倒计时与 GTA6 同款（周那截有数）
-            builtIn != BuiltIn.NONE &&
-            builtIn != BuiltIn.YEAR &&  // v165：今年最长 365 天，「周」那截有数，与每月那档同待遇
-            builtIn != BuiltIn.CHUXI && builtIn != BuiltIn.SPRING_FESTIVAL &&  // v208：农历新年两档近一年，「周」那截有数
-            builtIn != BuiltIn.DOUBLE_11 && builtIn != BuiltIn.DOUBLE_12 &&  // 双12 固定到 12/12，「周」那截有数
-            builtIn != BuiltIn.NOV22 && builtIn != BuiltIn.NOV22_1330 &&  // v199：11/22 两档还有几天，「周」那截有数，与 GTA6 同款
-            builtIn != BuiltIn.HUADU_BUY &&  // v177：正计时同款（周那截有数）
-            !BuiltIn.isJieqi(builtIn)  // v1.0.0.67：节气最长近一年，与普通倒计时一样 11 档全开
-        ) {
-            blocked.add(MODE_WEEK)
-            blocked.add(MODE_WEEK_DAY_HMS)
-        }
-        if (builtIn == BuiltIn.MINUTE) {
-            // 每分钟倒计时：分钟与时分秒那两档只会显示成 0 分 / 0 时，全都砍掉
-            blocked.add(MODE_MINUTE)
-            blocked.add(MODE_HMS)
-            // 上一轮加的「分秒模式」（x分x秒）在 1 分钟里只会写成 0 分 30 秒这种，看着别扭，撤掉
-            blocked.add(MODE_MINUTE_SECOND)
-        } else if (builtIn == BuiltIn.FIVE_MIN || builtIn == BuiltIn.TEN_MIN) {
-            // 每 5 / 10 分钟倒计时：时分秒那档的「时」恒 0，砍掉
-            blocked.add(MODE_HMS)
-        } else if (builtIn == BuiltIn.HOUR || builtIn == BuiltIn.HALF_HOUR) {
-            // 每小时 / 每半小时（最多 1 小时）：「时分秒模式」里恒 0 的「时」没意义，
-            // 换成「分秒模式」（xx分xx秒），少一层看不出用的显示
-            blocked.add(MODE_HMS)
-        }
-        if (builtIn == BuiltIn.HOUR || builtIn == BuiltIn.HALF_HOUR ||
-            builtIn == BuiltIn.MINUTE || builtIn == BuiltIn.FIVE_MIN || builtIn == BuiltIn.TEN_MIN
-        ) {
-            blocked.add(MODE_HOUR)
-            blocked.add(MODE_DAY)
-            blocked.add(MODE_DAY_HMS)
-            blocked.add(MODE_DAY_HM)
-        } else if (builtIn == BuiltIn.DAY) {
-            blocked.add(MODE_DAY)
-            blocked.add(MODE_DAY_HMS)
-            blocked.add(MODE_DAY_HM)
-        }
-        // v151 新加的这两批：不足 1 小时的（每 2~9 分钟）把「小时模式 / 时分秒模式」一并砍掉
-        // （时那截恒 0）；每 2~23 小时最长 23 小时，「时」有数要留着，砍的只是「天」那三档。
-        // 每5分钟 / 每10分钟 / 每半小时 / 每小时 / 每分钟这五档上面各自砍过一遍，这里再砍一遍也不碍事。
-        val v151Step = BuiltIn.stepMinutes(builtIn)
-        if (v151Step > 0) {
-            if (v151Step < 60) {
-                blocked.add(MODE_HOUR)
-                blocked.add(MODE_HMS)
-            }
-            blocked.add(MODE_DAY)
-            blocked.add(MODE_DAY_HMS)
-            blocked.add(MODE_DAY_HM)
-        }
-        val list = MODE_NAMES.indices.filter { m -> m !in blocked }
-        // 去重：某档渲染出来的格式和「标准模式」一模一样时，它就没存在必要了
-        // （标准模式本身永远保留），留着只会让两个名字不同、长得一样的档位互相顶替。
-        // 例如「每分钟」的标准模式就是秒模式，那一档「秒模式」必须撤掉，
-        // 于是每分钟只剩一种显示，按钮也就跟着收起来了。
-        val stdKey = formatKey(effectiveMode(MODE_STANDARD, builtIn))
-        return list.filter { m -> m == MODE_STANDARD || formatKey(effectiveMode(m, builtIn)) != stdKey }
-    }
+    fun availableModes(builtIn: Int): List<Int> = MODE_NAMES.indices.toList()
 
     /** 该条目可选模式的名称（编辑页下拉框用）。 */
     fun modeNames(builtIn: Int): Array<String> =
@@ -1265,37 +1130,13 @@ object CountdownFormatter {
     }
 
     /**
-     * 显示格式的「指纹」：effectiveMode 之后落进 remaining() 的哪个分支。
-     * 两个档位指纹相同 = 显示出来长得一模一样（用来判断是不是重复档位）。
-     */
-    private fun formatKey(m: Int): Int = when (m) {
-        0 -> 0
-        1 -> 1
-        2 -> 2
-        3 -> 3
-        4 -> 4
-        5 -> 5
-        6 -> 6
-        7 -> 7
-        8 -> 8
-        9 -> 9
-        10 -> 10
-        11 -> 11
-        else -> 12
-    }
-
-    /**
      * 这条倒计时还剩「两种以上」可以切的显示模式吗。
-     * 只剩一种（例如「每分钟」只有标准模式）时，卡片上的模式按钮、悬浮窗抽屉里
+     * 只剩一种时，卡片上的模式按钮、悬浮窗抽屉里
      * 那两颗「上一个 / 下一个显示模式」、以及编辑页的模式下拉框都要收起来，
      * 免得点一下切不动还白占地方。
      */
     fun hasModeSwitch(builtIn: Int): Boolean = availableModes(builtIn).size > 1
 
-    /**
-     * 显示格式的「指纹」：effectiveMode 之后落进 remaining() 的哪个分支。
-     * 两个档位指纹相同 = 显示出来长得一模一样（用来判断是不是重复档位）。
-     */
     /** 把下拉框选中位置还原成模式号。 */
     fun modeAt(index: Int, builtIn: Int): Int {
         val list = availableModes(builtIn)
@@ -1322,12 +1163,18 @@ object CountdownFormatter {
             val d = Math.floorDiv(targetTime, 1000L) - Math.floorDiv(now, 1000L)
             if (d < 0) 0 else d
         }
-        return when (effectiveMode(mode, builtIn)) {
+        val eff = effectiveMode(mode, builtIn)
+        // v1.0.0.123（versionCode 257）：内置倒计时的「标准模式」按真实日历拆成
+        // x年x月x日x时x分x秒，任意一个单位为 0 就不显示它；普通倒计时仍按「周天时分秒」。
+        if (eff == MODE_STANDARD && builtIn != BuiltIn.NONE) {
+            return yearMonthDayHms(targetTime, now, s, up)
+        }
+        return when (eff) {
             0 -> weekDayHms(s)
-            1 -> String.format("%d时", s / 3600)
-            2 -> String.format("%d分", s / 60)
-            3 -> String.format("%d秒", s)
-            4 -> String.format("%d天", s / 86400)
+            1 -> omitZeroUnits(listOf(s / 3600 to "时"))
+            2 -> omitZeroUnits(listOf(s / 60 to "分"))
+            3 -> omitZeroUnits(listOf(s to "秒"))
+            4 -> omitZeroUnits(listOf(s / 86400 to "天"))
             5 -> hms(s)
             6 -> dayHms(s)
             7 -> dayHm(s)
@@ -1336,18 +1183,77 @@ object CountdownFormatter {
             10 -> weekDayHms(s)
             // v172：毫秒模式必须「真·毫秒」—— 主时钟是整秒对齐的，用它会把尾数抹平，
             // 显示成 185000 这种「秒×1000」的假毫秒；这里直接取当前真实时刻算剩余毫秒数。
-            11 -> String.format("%d毫秒",
-                if (up) (now - targetTime).coerceAtLeast(0L)
-                else (targetTime - System.currentTimeMillis()).coerceAtLeast(0L))
+            11 -> omitZeroUnits(listOf(
+                (if (up) (now - targetTime).coerceAtLeast(0L)
+                else (targetTime - System.currentTimeMillis()).coerceAtLeast(0L)) to "毫秒"
+            ), "0毫秒")
             else -> weekDayHms(s)
         }
     }
 
-    /** v160：周模式只看还剩几个整周，天那截（<7天）不摆。 */
-    private fun week(s: Long): String {
-        val wks = s / (7L * 24 * 3600)
-        return String.format("%d周", wks)
+    /**
+     * 把若干（数值, 单位）拼成文本：数值为 0 的单位一律不显示；
+     * 全部为 0 时回退 [zeroText]，避免屏幕上一片空白。
+     */
+    private fun omitZeroUnits(parts: List<Pair<Long, String>>, zeroText: String = "0秒"): String {
+        val sb = StringBuilder()
+        for ((value, unit) in parts) {
+            if (value > 0L) sb.append(value).append(unit)
+        }
+        return if (sb.isEmpty()) zeroText else sb.toString()
     }
+
+    /**
+     * v1.0.0.123（versionCode 257）：内置倒计时「标准模式」= x年x月x日x时x分x秒，
+     * 任意一个单位为 0 就不显示该单位（如 3日5时8秒 / 20分30秒 / 30秒）。
+     * 年 / 月 / 日按真实日历推算（跨闰年、大小月都准）；不足一天时走整秒算术快路径。
+     */
+    private fun yearMonthDayHms(targetTime: Long, now: Long, s: Long, up: Boolean): String {
+        if (s < 86400L) {
+            val hh = s / 3600
+            val mm = (s % 3600) / 60
+            val ss = s % 60
+            return omitZeroUnits(listOf(hh to "时", mm to "分", ss to "秒"))
+        }
+        val fromSec = Math.floorDiv(if (up) targetTime else now, 1000L)
+        val endMillis = fromSec * 1000L + s * 1000L
+        val cursor = Calendar.getInstance().apply { timeInMillis = fromSec * 1000L }
+        var years = 0L
+        while (true) {
+            val next = (cursor.clone() as Calendar).apply { add(Calendar.YEAR, 1) }
+            if (next.timeInMillis <= endMillis) {
+                cursor.timeInMillis = next.timeInMillis
+                years++
+            } else break
+        }
+        var months = 0L
+        while (true) {
+            val next = (cursor.clone() as Calendar).apply { add(Calendar.MONTH, 1) }
+            if (next.timeInMillis <= endMillis) {
+                cursor.timeInMillis = next.timeInMillis
+                months++
+            } else break
+        }
+        var days = 0L
+        while (true) {
+            val next = (cursor.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, 1) }
+            if (next.timeInMillis <= endMillis) {
+                cursor.timeInMillis = next.timeInMillis
+                days++
+            } else break
+        }
+        val rest = (endMillis - cursor.timeInMillis) / 1000L
+        val hh = rest / 3600
+        val mm = (rest % 3600) / 60
+        val ss = rest % 60
+        return omitZeroUnits(listOf(
+            years to "年", months to "月", days to "日",
+            hh to "时", mm to "分", ss to "秒"
+        ))
+    }
+
+    /** v160：周模式只看还剩几个整周，天那截（<7天）不摆。 */
+    private fun week(s: Long): String = omitZeroUnits(listOf(s / (7L * 24 * 3600) to "周"))
 
     private fun weekDayHms(s: Long): String {
         val weekSec = 7L * 24 * 3600
@@ -1358,14 +1264,14 @@ object CountdownFormatter {
         val hh = rem2 / 3600
         val mm = (rem2 % 3600) / 60
         val ss = rem2 % 60
-        return String.format("%d周%d天%d时%d分%d秒", wks, dd, hh, mm, ss)
+        return omitZeroUnits(listOf(wks to "周", dd to "天", hh to "时", mm to "分", ss to "秒"))
     }
 
     private fun hms(s: Long): String {
         val hh = s / 3600
         val mm = (s % 3600) / 60
         val ss = s % 60
-        return String.format("%d时%d分%d秒", hh, mm, ss)
+        return omitZeroUnits(listOf(hh to "时", mm to "分", ss to "秒"))
     }
 
     private fun dayHms(s: Long): String {
@@ -1374,13 +1280,13 @@ object CountdownFormatter {
         val hh = rem / 3600
         val mm = (rem % 3600) / 60
         val ss = rem % 60
-        return String.format("%d天%d时%d分%d秒", dd, hh, mm, ss)
+        return omitZeroUnits(listOf(dd to "天", hh to "时", mm to "分", ss to "秒"))
     }
 
     private fun ms(s: Long): String {
         val mm = s / 60
         val ss = s % 60
-        return String.format("%d分%d秒", mm, ss)
+        return omitZeroUnits(listOf(mm to "分", ss to "秒"))
     }
 
     private fun dayHm(s: Long): String {
@@ -1388,7 +1294,7 @@ object CountdownFormatter {
         val rem = s % 86400
         val hh = rem / 3600
         val mm = (rem % 3600) / 60
-        return String.format("%d天%d时%d分", dd, hh, mm)
+        return omitZeroUnits(listOf(dd to "天", hh to "时", mm to "分"))
     }
 
 }
