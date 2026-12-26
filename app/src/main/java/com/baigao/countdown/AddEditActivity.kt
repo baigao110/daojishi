@@ -490,10 +490,10 @@ class AddEditActivity : Activity() {
         }
         if (builtInEdit) {
             val tip = if (pickedBuiltIn == BuiltIn.NOV22) {
-                "内置倒计时也能改：名字、颜色、模式、动画、备注都能改；往下还有「每 X 提醒一次」，" +
+                "内置倒计时也能改：名字、颜色、模式、动画、备注都能改，写了备注就照你写的显示；往下还有「每 X 提醒一次」，" +
                     "挑好间隔就会按时提醒，关掉就不再提醒；时刻是系统自己算的，它一直是内置倒计时"
             } else {
-                "内置倒计时也能改：名字、颜色、模式、动画、备注都能改；时刻是系统自己往下跳的，" +
+                "内置倒计时也能改：名字、颜色、模式、动画、备注都能改，写了备注就照你写的显示；时刻是系统自己往下跳的，" +
                     "它一直是内置倒计时"
             }
             Toast.makeText(this, tip, Toast.LENGTH_LONG).show()
@@ -534,6 +534,18 @@ class AddEditActivity : Activity() {
 
             // 存哪一档就是哪一档：停在「普通倒计时」就是普通倒计时，挑了某个内置档就按那个内置类型存。
             val finalBuiltIn = pickedBuiltIn
+            val typedRemark = remarkEt.text.toString()
+            // v1.0.0.123（versionCode 259）：新建 / 编辑内置倒计时备注与普通倒计时完全同风格、同功能。
+            // 只要用户填了非空且不是出厂默认备注的文字，就标成自定义备注，
+            // 列表「备注： 」、悬浮窗、锁屏通知一律原样显示它；留空或仍是出厂默认备注
+            // 则继续显示随目标时间滚动的系统周期备注（如「距离18点整结束」）。
+            fun isCustomRemark(targetBuiltIn: Int, wasCustom: Boolean): Boolean {
+                if (targetBuiltIn == BuiltIn.NONE) return false
+                val t = typedRemark.trim()
+                if (t.isEmpty()) return false
+                if (wasCustom) return true
+                return t != BuiltIn.defaultRemark(targetBuiltIn)
+            }
             // v163：记下「这一轮有多长」（循环重新计时就照它一轮轮往下转）。
             // 内置项那一刻是系统自己算的，得先问它；目标已经过去了就把这一轮顺延到
             // 「现在 + 这一轮的时长」，免得刚存下去立刻又归零、一下接一下地响
@@ -582,7 +594,8 @@ class AddEditActivity : Activity() {
                         CountdownFormatter.modeAt(standardSpinner.selectedItemPosition, pickedBuiltIn)
                     }
                     existing.animStyle = animSpinner.selectedItemPosition
-                    existing.remark = remarkEt.text.toString()
+                    existing.remark = typedRemark
+                    existing.remarkCustom = isCustomRemark(finalBuiltIn, existing.remarkCustom)
                     // 倒计时类型本身也能改（普通 ↔ 内置随便换，换完它还是内置 / 还是普通倒计时）
                     val oldType = existing.builtIn
                     existing.builtIn = finalBuiltIn
@@ -631,7 +644,8 @@ class AddEditActivity : Activity() {
                             )
                         },
                         animStyle = animSpinner.selectedItemPosition,
-                        remark = remarkEt.text.toString(),
+                        remark = typedRemark,
+                        remarkCustom = isCustomRemark(finalBuiltIn, false),
                         // 内置项若另挑了目标时刻就按它倒计时（builtInManual = true），
                         // 否则由系统自己往下跳；无论哪种都还是内置倒计时
                         builtIn = finalBuiltIn,
