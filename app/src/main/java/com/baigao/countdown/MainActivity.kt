@@ -19,6 +19,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.text.InputType
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.MotionEvent
@@ -62,6 +63,9 @@ class MainActivity : Activity() {
     private lateinit var scrollView: ScrollView
     private lateinit var listContainer: LinearLayout
     private lateinit var dragLayer: FrameLayout
+    /** v1.0.0.123（versionCode 264）：按名称即时查找倒计时。 */
+    private lateinit var searchEt: EditText
+    private lateinit var searchClearBtn: View
     private var data = mutableListOf<Countdown>()
     /** 待弹「完成使命」提示框的华都云境悦府 N 日倒计时标题清单（收割后暂存，弹完清空）。 */
     private var pendingMissionTitles = mutableListOf<String>()
@@ -668,6 +672,21 @@ class MainActivity : Activity() {
         scrollView = findViewById(R.id.scroll)
         listContainer = findViewById(R.id.listContainer)
         dragLayer = findViewById(R.id.dragLayer)
+        // v1.0.0.123（versionCode 264）：输入名称里的任意字符，列表自动实时只显示匹配的倒计时
+        searchEt = findViewById(R.id.searchEt)
+        searchClearBtn = findViewById(R.id.searchClearBtn)
+        searchEt.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                searchClearBtn.visibility = if (s.isNullOrEmpty()) View.GONE else View.VISIBLE
+                rebuildList()
+            }
+        })
+        searchClearBtn.setOnClickListener {
+            searchEt.setText("")
+            searchEt.requestFocus()
+        }
 
         // 扇形菜单：加号 -> 弹出“添加倒计时 / 计时器 / 吃药提醒 / 关于”；点空白收起
         addBtn = findViewById(R.id.addBtn)
@@ -1027,15 +1046,38 @@ class MainActivity : Activity() {
         }
     }
 
+    /** 当前查找词（未初始化或空白时视为不筛选）。 */
+    private fun searchKeyword(): String =
+        if (::searchEt.isInitialized) searchEt.text.toString().trim() else ""
+
+    /** 当前应在主界面列出的倒计时：名称包含查找词的全部匹配，忽略大小写。 */
+    private fun visibleCountdowns(): List<Countdown> {
+        val q = searchKeyword()
+        return if (q.isEmpty()) data else data.filter { it.title.contains(q, ignoreCase = true) }
+    }
+
     /** 用数据重建整个列表（数据变化/进入编辑返回后调用；每秒刷新仅更新时间文本，不重建）。 */
     fun rebuildList() {
         // 面板是贴着某一行弹出来的，行一摘掉就得跟着收，否则它会飘在做别的卡片上面
         dismissPickPopup()
         listContainer.removeAllViews()
-        for (c in data) {
+        val shown = visibleCountdowns()
+        for (c in shown) {
             val row = CountdownRow(this)
             row.bind(c)
             listContainer.addView(row)
+        }
+        val q = searchKeyword()
+        if (q.isNotEmpty() && shown.isEmpty()) {
+            listContainer.addView(TextView(this).apply {
+                text = "没有找到名称包含「$q」的倒计时"
+                textSize = 14f
+                gravity = Gravity.CENTER
+                setPadding(0, 48, 0, 48)
+                setTextColor(Color.parseColor(
+                    if (BuildConfig.FLAVOR == "eink") "#99000000" else "#B8E8F0"
+                ))
+            })
         }
     }
 
@@ -1063,6 +1105,8 @@ class MainActivity : Activity() {
      * 之后再加 View 不会抢走原条目正在进行的触摸序列（不会因为 removeView 被 ACTION_CANCEL 打断）。
      */
     fun beginDrag(row: CountdownRow, c: Countdown, pointerY: Int) {
+        // 查找过滤时列表是 data 的子集，视图下标与 data 下标不再一一对应，禁用拖动排序
+        if (searchKeyword().isNotEmpty()) return
         try {
             row.front.translationX = 0f // 还原横向滑动，保证浮层从正位出发
             row.setActionsRevealed(false) // 拖动时底层按钮不参与绘制
@@ -2520,9 +2564,9 @@ class MainActivity : Activity() {
         rebuildList()
     }
 
-    /** v126：横幅上的「全选」——一次把列表里所有倒计时都勾上。 */
+    /** v126：横幅上的「全选」——一次把当前列表里所有倒计时都勾上（查找时只勾匹配到的）。 */
     private fun selectAllRows() {
-        selectedIds.addAll(data.map { it.id })
+        selectedIds.addAll(visibleCountdowns().map { it.id })
         updateSelectBar()
         rebuildList()
     }
