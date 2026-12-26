@@ -13,6 +13,7 @@ import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.DatePicker
 import android.widget.EditText
+import android.widget.NumberPicker
 import android.widget.Spinner
 import android.widget.Switch
 import android.widget.TextView
@@ -69,6 +70,13 @@ class AddEditActivity : Activity() {
         val titleEt = findViewById<EditText>(R.id.etTitle)
         val datePicker = findViewById<DatePicker>(R.id.datePicker)
         val timePicker = findViewById<TimePicker>(R.id.timePicker)
+        // v1.0.0.123（versionCode 261）：原生「秒」滚轮，与 TimePicker 的「时 / 分」滚轮同款系统 NumberPicker。
+        // 时 / 分滚轮在框架里用两位数字格式化（00..23 / 00..59）且循环滚动，秒滚轮照同一口径设置。
+        val secondPicker = findViewById<NumberPicker>(R.id.secondPicker)
+        secondPicker.minValue = 0
+        secondPicker.maxValue = 59
+        secondPicker.wrapSelectorWheel = true
+        secondPicker.setFormatter { String.format("%02d", it) }
         val dateLabel = findViewById<TextView>(R.id.dateLabel)
         val timeLabel = findViewById<TextView>(R.id.timeLabel)
         val colorSpinner = findViewById<Spinner>(R.id.colorSpinner)
@@ -127,6 +135,7 @@ class AddEditActivity : Activity() {
             )
             timePicker.hour = cal.get(Calendar.HOUR_OF_DAY)
             timePicker.minute = cal.get(Calendar.MINUTE)
+            secondPicker.value = cal.get(Calendar.SECOND)
             var ci = colors.indexOfFirst { it == c.customColorArgb }
             if (ci < 0) ci = 0
             colorSpinner.setSelection(ci)
@@ -140,6 +149,7 @@ class AddEditActivity : Activity() {
             )
             timePicker.hour = cal.get(Calendar.HOUR_OF_DAY)
             timePicker.minute = cal.get(Calendar.MINUTE)
+            secondPicker.value = cal.get(Calendar.SECOND)
         }
 
         // v197：目标日期后面自动标出星期几（内置项显示的是系统此刻算出来的当前周期那一天）。
@@ -452,6 +462,7 @@ class AddEditActivity : Activity() {
             datePicker.visibility = View.VISIBLE
             timeLabel.visibility = View.VISIBLE
             timePicker.visibility = View.VISIBLE
+            secondPicker.visibility = View.VISIBLE
         }
 
         // 六颗下拉框任意一颗一变：天数跟着校正（v159：名字自动那套随「100年内倒计时」一并删了）
@@ -533,7 +544,8 @@ class AddEditActivity : Activity() {
                 set(Calendar.DAY_OF_MONTH, datePicker.dayOfMonth)
                 set(Calendar.HOUR_OF_DAY, timePicker.hour)
                 set(Calendar.MINUTE, timePicker.minute)
-                set(Calendar.SECOND, 0)
+                // v1.0.0.123（versionCode 261）：目标时刻带上用户在原生「秒」滚轮挑的秒数
+                set(Calendar.SECOND, secondPicker.value)
                 set(Calendar.MILLISECOND, 0)
             }.timeInMillis
 
