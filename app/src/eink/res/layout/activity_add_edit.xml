@@ -117,6 +117,7 @@
                 android:layout_marginTop="16dp" />
 
             <LinearLayout
+                android:id="@+id/timePickerRow"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
@@ -125,20 +126,21 @@
                 android:orientation="horizontal"
                 android:gravity="center_vertical">
 
+                <!-- v1.0.0.123（versionCode 263）：TimePicker 与秒滚轮都不再用 layout_weight 硬分宽度，
+                     交由 AddEditActivity.alignSecondWheel() 按「时 → 分」实际中心距等宽等距排布并整组居中，
+                     避免 TimePicker 内部滚轮被压窄、秒与分间距偏大。 -->
                 <TimePicker
                     android:id="@+id/timePicker"
-                    android:layout_width="0dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_weight="2"
                     android:timePickerMode="spinner" />
 
                 <!-- v1.0.0.123（versionCode 261）：原生「秒」滚轮，与 TimePicker 内部
                      时 / 分滚轮同款系统 NumberPicker，风格与功能完全一致。 -->
                 <NumberPicker
                     android:id="@+id/secondPicker"
-                    android:layout_width="0dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
                     android:layout_marginTop="16dp"
                     android:layout_marginBottom="16dp" />
             </LinearLayout>
