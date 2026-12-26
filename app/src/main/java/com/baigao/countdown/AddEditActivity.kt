@@ -8,11 +8,13 @@ import android.net.Uri
 import android.os.Bundle
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.DatePicker
 import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.NumberPicker
 import android.widget.Spinner
 import android.widget.Switch
@@ -77,6 +79,9 @@ class AddEditActivity : Activity() {
         secondPicker.maxValue = 59
         secondPicker.wrapSelectorWheel = true
         secondPicker.setFormatter { String.format("%02d", it) }
+        // v1.0.0.123（versionCode 263）：秒滚轮与时 / 分滚轮等宽、等间距
+        val timePickerRow = findViewById<LinearLayout>(R.id.timePickerRow)
+        timePickerRow.post { alignSecondWheel(timePickerRow, timePicker, secondPicker) }
         val dateLabel = findViewById<TextView>(R.id.dateLabel)
         val timeLabel = findViewById<TextView>(R.id.timeLabel)
         val colorSpinner = findViewById<Spinner>(R.id.colorSpinner)
@@ -815,5 +820,76 @@ class AddEditActivity : Activity() {
                 }
             }
         }
+    }
+
+    /**
+     * v1.0.0.123（versionCode 263）：让原生「秒」滚轮与 TimePicker 内部的「时 / 分」滚轮
+     * 等宽、等中心距，并把整组在卡片里水平居中。
+     *
+     * TimePicker(spinner) 内部是自己的一套线性布局（上午/下午 + 时 + ":" + 分）。
+     * 早先把它和秒滚轮按 weight 2:1 并排，TimePicker 被压窄后内部滚轮宽度变形，
+     * 秒滚轮又独占 1/3 宽度，分 → 秒的间距明显大于时 → 分。
+     * 现在让 TimePicker 按自然宽度布局，运行时找到它内部的三颗原生 NumberPicker，
+     * 统一列宽后按「时 → 分」的实际中心距摆放秒滚轮，确保相邻滚轮间距完全一致。
+     */
+    private fun alignSecondWheel(
+        row: LinearLayout, tp: TimePicker, sp: NumberPicker, attempt: Int = 0
+    ) {
+        fun collectPickers(v: View): List<NumberPicker> = when (v) {
+            is NumberPicker -> listOf(v)
+            is ViewGroup -> (0 until v.childCount).flatMap { collectPickers(v.getChildAt(it)) }
+            else -> emptyList()
+        }
+        val inner = collectPickers(tp)
+        // 按取值范围认出系统内部的时 / 分 / 上午下午滚轮，不依赖 framework 内部资源 id
+        val hour = inner.firstOrNull { it.maxValue == 23 || it.maxValue == 11 } ?: return
+        val minute = inner.firstOrNull { it.maxValue == 59 } ?: return
+        val amPm = inner.firstOrNull { it.maxValue == 1 && it.visibility != View.GONE }
+
+        // 第一遍：统一内部可见列宽到最宽的一列，等重新布局后再测中心距
+        val visible = listOfNotNull(hour, minute, amPm)
+        val colWidth = visible.map { it.width }.maxOrNull() ?: 0
+        if (colWidth <= 0) return
+        if (attempt < 4) {
+            var resized = false
+            for (p in visible) {
+                val lp = p.layoutParams as? LinearLayout.LayoutParams ?: continue
+                if (lp.width != colWidth) {
+                    lp.width = colWidth
+                    p.layoutParams = lp
+                    resized = true
+                }
+            }
+            if (resized) {
+                row.post { alignSecondWheel(row, tp, sp, attempt + 1) }
+                return
+            }
+        }
+
+        // 第二遍：按「分中心 - 时中心」的实际距离摆放秒滚轮，距离与列宽都与时 / 分一致
+        fun centerIn(v: View, root: View): Float {
+            val a = IntArray(2)
+            v.getLocationOnScreen(a)
+            val b = IntArray(2)
+            root.getLocationOnScreen(b)
+            return a[0] - b[0] + v.width / 2f
+        }
+        val hourX = centerIn(hour, row)
+        val minuteX = centerIn(minute, row)
+        val step = minuteX - hourX
+        if (step <= 0f) return
+        val tpRight = centerIn(tp, row) + tp.width / 2f
+        val secondLeft = minuteX + step - colWidth / 2f
+        val spLp = sp.layoutParams as LinearLayout.LayoutParams
+        spLp.width = colWidth
+        spLp.leftMargin = Math.round(secondLeft - tpRight)
+        sp.layoutParams = spLp
+
+        // 整组（TimePicker + 间距 + 秒）在卡片内水平居中
+        val groupWidth = tp.width + spLp.leftMargin + colWidth
+        val rowContent = row.width - row.paddingLeft - row.paddingRight
+        val tpLp = tp.layoutParams as LinearLayout.LayoutParams
+        tpLp.leftMargin = Math.max(0, Math.round((rowContent - groupWidth) / 2f))
+        tp.layoutParams = tpLp
     }
 }
