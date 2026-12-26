@@ -170,7 +170,8 @@ class MainActivity : Activity() {
 
     /**
      * 内置项的名字 / 默认备注，按类型索引（顺序单独由 defaultBuiltInOrder 管）。
-     * 名字一律取 BuiltIn.nameOf() —— 卡片、下拉框、恢复内置对话框三处不会各写一份编错。
+     * 名字一律取 BuiltIn.factoryTitle()（跳年档带当前目标年份，如「2027年元旦倒计时」；
+     * 其余档等同 BuiltIn.nameOf()）—— 卡片、下拉框、恢复内置对话框三处不会各写一份编错。
      */
     private val builtInInfo = (listOf(
         BuiltIn.MINUTE to "距离本分钟结束",
@@ -193,7 +194,7 @@ class MainActivity : Activity() {
         BuiltIn.CHUXI to "距离除夕（农历腊月最后一天）",
         BuiltIn.SPRING_FESTIVAL to "距离春节初一（农历正月初一）"
     )
-    ).associate { it.first to Pair(BuiltIn.nameOf(it.first), it.second) }
+    ).associate { it.first to Pair(BuiltIn.factoryTitle(it.first), it.second) }
 
     // 多选删除
     private var multiSelectOn = false
