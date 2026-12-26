@@ -356,6 +356,11 @@ class AddEditActivity : Activity() {
             // 换成普通倒计时就整块收掉，保存时也一律按「不删」落盘。
             deleteOnDoneBlock.visibility =
                 if (pickedBuiltIn != BuiltIn.NONE) View.VISIBLE else View.GONE
+            // v1.0.0.123（versionCode 260）：内置倒计时留空备注时，自动按目标「年月日时分秒」动态生成
+            // 与普通倒计时同风格的备注；手写备注则原样显示
+            remarkEt.hint = if (pickedBuiltIn != BuiltIn.NONE)
+                "留空则按目标年月日时分秒动态显示（如：将于 2026年12月26日 15:30:00 结束）"
+            else "写点备注，列表卡片上会显示"
         }
 
         /**
@@ -490,11 +495,11 @@ class AddEditActivity : Activity() {
         }
         if (builtInEdit) {
             val tip = if (pickedBuiltIn == BuiltIn.NOV22) {
-                "内置倒计时也能改：名字、颜色、模式、动画、备注都能改，写了备注就照你写的显示；往下还有「每 X 提醒一次」，" +
+                "内置倒计时也能改：名字、颜色、模式、动画、备注都能改；往下还有「每 X 提醒一次」，" +
                     "挑好间隔就会按时提醒，关掉就不再提醒；时刻是系统自己算的，它一直是内置倒计时"
             } else {
-                "内置倒计时也能改：名字、颜色、模式、动画、备注都能改，写了备注就照你写的显示；时刻是系统自己往下跳的，" +
-                    "它一直是内置倒计时"
+                "内置倒计时也能改：名字、颜色、模式、动画、备注都能改（备注留空会按目标年月日时分秒动态显示）；" +
+                    "时刻是系统自己往下跳的，它一直是内置倒计时"
             }
             Toast.makeText(this, tip, Toast.LENGTH_LONG).show()
         }
@@ -534,18 +539,6 @@ class AddEditActivity : Activity() {
 
             // 存哪一档就是哪一档：停在「普通倒计时」就是普通倒计时，挑了某个内置档就按那个内置类型存。
             val finalBuiltIn = pickedBuiltIn
-            val typedRemark = remarkEt.text.toString()
-            // v1.0.0.123（versionCode 259）：新建 / 编辑内置倒计时备注与普通倒计时完全同风格、同功能。
-            // 只要用户填了非空且不是出厂默认备注的文字，就标成自定义备注，
-            // 列表「备注： 」、悬浮窗、锁屏通知一律原样显示它；留空或仍是出厂默认备注
-            // 则继续显示随目标时间滚动的系统周期备注（如「距离18点整结束」）。
-            fun isCustomRemark(targetBuiltIn: Int, wasCustom: Boolean): Boolean {
-                if (targetBuiltIn == BuiltIn.NONE) return false
-                val t = typedRemark.trim()
-                if (t.isEmpty()) return false
-                if (wasCustom) return true
-                return t != BuiltIn.defaultRemark(targetBuiltIn)
-            }
             // v163：记下「这一轮有多长」（循环重新计时就照它一轮轮往下转）。
             // 内置项那一刻是系统自己算的，得先问它；目标已经过去了就把这一轮顺延到
             // 「现在 + 这一轮的时长」，免得刚存下去立刻又归零、一下接一下地响
@@ -573,6 +566,18 @@ class AddEditActivity : Activity() {
             }
             val loopSpan = (loopRef - saveNow).coerceAtLeast(1000L)
             val finalTarget = if (loopNow && target <= saveNow) saveNow + loopSpan else target
+            // v1.0.0.123（versionCode 260）：新建 / 编辑内置倒计时，备注留空或仍是自动目标备注时，
+            // 按这条实际落盘的目标时刻写入动态备注，之后每次显示都随目标时间实时重算；
+            // 用户手写过自己的备注则一字不动（转成普通倒计时时顺手清掉自动备注，免得留下静态旧句）。
+            val savedTarget = if (finalBuiltIn == BuiltIn.NONE || manualTarget) finalTarget else autoTarget
+            val typedRemark = remarkEt.text.toString()
+            val autoRemark = finalBuiltIn != BuiltIn.NONE &&
+                (typedRemark.isBlank() || isAutoTargetRemark(typedRemark))
+            val finalRemark = when {
+                autoRemark -> targetTimeRemark(savedTarget)
+                finalBuiltIn == BuiltIn.NONE && isAutoTargetRemark(typedRemark) -> ""
+                else -> typedRemark
+            }
 
             if (c != null) {
                 // 关键修复：必须修改“即将保存的 list”里的同一个对象，否则改的是
@@ -594,8 +599,7 @@ class AddEditActivity : Activity() {
                         CountdownFormatter.modeAt(standardSpinner.selectedItemPosition, pickedBuiltIn)
                     }
                     existing.animStyle = animSpinner.selectedItemPosition
-                    existing.remark = typedRemark
-                    existing.remarkCustom = isCustomRemark(finalBuiltIn, existing.remarkCustom)
+                    existing.remark = finalRemark
                     // 倒计时类型本身也能改（普通 ↔ 内置随便换，换完它还是内置 / 还是普通倒计时）
                     val oldType = existing.builtIn
                     existing.builtIn = finalBuiltIn
@@ -644,8 +648,7 @@ class AddEditActivity : Activity() {
                             )
                         },
                         animStyle = animSpinner.selectedItemPosition,
-                        remark = typedRemark,
-                        remarkCustom = isCustomRemark(finalBuiltIn, false),
+                        remark = finalRemark,
                         // 内置项若另挑了目标时刻就按它倒计时（builtInManual = true），
                         // 否则由系统自己往下跳；无论哪种都还是内置倒计时
                         builtIn = finalBuiltIn,
