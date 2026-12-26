@@ -24,6 +24,52 @@
             android:textStyle="bold"
             android:paddingBottom="4dp" />
 
+        <!-- v1.0.0.123（versionCode 264）：查找倒计时名称 —— 输入任意字符，名称含该字符的倒计时实时列出 -->
+        <LinearLayout
+            android:id="@+id/searchBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/field_bg"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="10dp"
+            android:paddingEnd="4dp">
+
+            <ImageView
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:layout_marginEnd="6dp"
+                android:contentDescription="查找"
+                android:src="@android:drawable/ic_menu_search"
+                android:tint="#00FFFF" />
+
+            <EditText
+                android:id="@+id/searchEt"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="@null"
+                android:hint="查找倒计时名称"
+                android:imeOptions="actionSearch"
+                android:paddingTop="8dp"
+                android:paddingBottom="8dp"
+                android:singleLine="true"
+                android:textColor="#E6FFFFFF"
+                android:textColorHint="#80B8D8"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/searchClearBtn"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:gravity="center"
+                android:text="×"
+                android:textColor="#00FFFF"
+                android:textSize="20sp"
+                android:visibility="gone" />
+        </LinearLayout>
+
     <!-- 长按任意一条进入「多选删除」后出现的横幅：挑了几个、一起收起、退出多选 -->
     <LinearLayout
         android:id="@+id/selectBar"
