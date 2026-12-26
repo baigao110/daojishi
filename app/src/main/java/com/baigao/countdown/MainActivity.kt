@@ -141,7 +141,9 @@ class MainActivity : Activity() {
     /**
      * 内置倒计时的出厂顺序（越靠前走得越少）：每分钟 → 每5分钟、每10分钟、每半小时、
      * 每小时、当日 → 每周 → 当月 → 11/22零点 → 11/22下午1点半 → 双12 → 今年 →
-     * 元旦 → 除夕 → 春节初一 → 2026/2027 二十四节气 48 档（小寒打头）。
+     * 元旦 → 除夕 → 春节初一 → 2027 二十四节气 24 档（小寒打头）。
+     * ⚠️ v1.0.0.123（versionCode 267）：2026 那 24 档整体下线不可找回
+     * （见 purgeLegacyJieqi2026）—— 它们在 2026 年过后滚进 2027，与 2027 档完全重复。
      * ⚠️ v1.0.0.65：GTA6 与双11 两档整体下线、不可找回（见 purgeRetiredBuiltIns）。
      * ⚠️ v154 把 v151 那批（每2~9分钟、每2~23 小时，共 29 个档）整个下线了：出厂顺序与
      *    「倒计时类型」里都摘掉，老数据里的那几十条由 dropRetiredSteps() 启动即清。
@@ -153,7 +155,7 @@ class MainActivity : Activity() {
      */
     private val defaultBuiltInOrder: List<Int> =
         // v1.0.0.70（210）：常规档照旧在前，「今年倒计时」之后依次是除夕、春节初一，
-        // 再接 2026 / 2027 二十四节气 48 档（小寒打头）；新档由 ensureFreshBuiltIns 强制补回。
+        // 再接 2027 二十四节气 24 档（小寒打头）；新档由 ensureFreshBuiltIns 强制补回。
         listOf(
             BuiltIn.MINUTE,
             BuiltIn.FIVE_MIN,
@@ -165,8 +167,8 @@ class MainActivity : Activity() {
             BuiltIn.DOUBLE_12,
             BuiltIn.YEAR,  // v165：今年倒计时
             BuiltIn.NEW_YEAR_DAY,  // v265：元旦（紧跟今年、除夕之前），与除夕同款滚动跳年
-            BuiltIn.CHUXI, BuiltIn.SPRING_FESTIVAL  // v210：紧跟今年，排在小寒等 48 档节气前面
-        ) + (BuiltIn.JIEQI_2026_FIRST..BuiltIn.JIEQI_2027_LAST).toList()
+            BuiltIn.CHUXI, BuiltIn.SPRING_FESTIVAL  // v210 / v267：紧跟今年，排在小寒等 24 档节气前面
+        ) + (BuiltIn.JIEQI_2027_FIRST..BuiltIn.JIEQI_2027_LAST).toList()
 
     /**
      * 内置项的名字 / 默认备注，按类型索引（顺序单独由 defaultBuiltInOrder 管）。
@@ -188,7 +190,7 @@ class MainActivity : Activity() {
         BuiltIn.DOUBLE_12 to "距离双12（12月12日 0点整）",
         BuiltIn.YEAR to "距离今年结束",
         BuiltIn.NEW_YEAR_DAY to "距离元旦（公历1月1日）",
-    ) + (BuiltIn.JIEQI_2026_FIRST..BuiltIn.JIEQI_2027_LAST).map { t ->
+    ) + (BuiltIn.JIEQI_2027_FIRST..BuiltIn.JIEQI_2027_LAST).map { t ->
         t to "距离${BuiltIn.jieqiText(t)}"
     } + listOf(
         BuiltIn.CHUXI to "距离除夕（农历腊月最后一天）",
@@ -223,7 +225,7 @@ class MainActivity : Activity() {
             // 拖动排序过程中不重建，避免打断操作。
             if (refreshBuiltInTargets() && dragInfo == null) {
                 // v1.0.0.108：节气跨过交节点后目标跳到下一年，按新目标重排节气段
-                // （最近的节气排到「今年倒计时」后面，跨过去的那个挪到 48 档末尾）。
+                // （最近的节气排到「今年倒计时」后面，跨过去的那个挪到 24 档末尾）。
                 applyBuiltInOrder()
                 CountdownStore.save(this@MainActivity, data)
                 rebuildList()
@@ -314,6 +316,8 @@ class MainActivity : Activity() {
         purgeHuaduAll()
         // v1.0.0.65：GTA6 / 双11 两档整体删除、不可找回（见 purgeRetiredBuiltIns）
         purgeRetiredBuiltIns()
+        // v1.0.0.123（versionCode 267）：2026 那 24 档节气滚进 2027 后与 2027 档完全重复，整体下线
+        purgeLegacyJieqi2026()
         if (ensureBuiltInTimers()) CountdownStore.save(this, data)
         // 内置倒计时的顺序：拖过就按拖出来的顺序，没拖过就按出厂顺序（见 defaultBuiltInOrder）
         applyBuiltInOrder()
@@ -496,6 +500,49 @@ class MainActivity : Activity() {
         syncService()
     }
 
+    /**
+     * v1.0.0.123（versionCode 267）：2026 那 24 档节气整体下线、不可找回。
+     * 根因：48 档节气都用「此刻之后最近一次交节时刻」滚动，2026 年一过，2026 档的
+     * 目标 / 标题 / 备注全部滚进 2027 年，与 2027 档完全重合，于是「2027年春分倒计时」
+     * …「2027年冬至倒计时」各出现两条一模一样的条目。现在出厂清单只留 2027 这 24 档
+     * （归零后照旧自动跳下一年、标题随目标年份变），启动即把老数据里 2026 那 24 档
+     * 连同快照 / 删除标记 / 自定义排序清理干净，并同步悬浮窗。
+     * 常量 59..82 保留不回收，老数据认得出来才能清得彻底。
+     */
+    private fun purgeLegacyJieqi2026() {
+        val legacy = (BuiltIn.JIEQI_2026_FIRST..BuiltIn.JIEQI_2026_LAST).toSet()
+        val gone = data.filter { it.builtIn in legacy }
+        var wiped = false
+        for (t in legacy) {
+            if (removedBuiltIns.remove(t)) wiped = true
+            removedPrefs.edit().remove("backup_$t").apply()
+            for (key in removedPrefs.all.keys.toList()) {
+                if (key.startsWith("backup_${t}_")) removedPrefs.edit().remove(key).apply()
+            }
+        }
+        if (wiped) {
+            removedPrefs.edit()
+                .putStringSet("types", removedBuiltIns.map { it.toString() }.toSet())
+                .apply()
+        }
+        dropRemovedEntryKeys(legacy)
+        val md = removedPrefs.getStringSet("mission_done_types", emptySet())
+            ?.toMutableSet() ?: mutableSetOf()
+        if (md.removeAll(legacy.map { it.toString() })) {
+            removedPrefs.edit().putStringSet("mission_done_types", md).apply()
+        }
+        val custom = customBuiltInOrder().filter { it !in legacy }
+        if (custom.size != customBuiltInOrder().size) {
+            orderPrefs.edit().putString("builtin_order", custom.joinToString(",")).apply()
+        }
+        if (gone.isEmpty()) return
+        val ids = gone.map { it.id }.toHashSet()
+        data.removeAll { c -> c.id in ids }
+        CountdownStore.save(this, data)
+        rebuildList()
+        syncService()
+    }
+
     /** 清掉「每 2~9 分钟 / 每 2~23 小时」那 29 个类型（13~41）的备份快照与「已删除」标记。 */
     private fun sweepRetiredStepKeys() {
         var wiped = false
@@ -573,7 +620,7 @@ class MainActivity : Activity() {
     private fun ensureBuiltInTimers(): Boolean {
         // 新补的内置项一律插到列表最前面，所以按出厂顺序「倒着」补：
         // 最后一个节气先插、第一个每分钟最后插，补完列表里内置项的顺序正好是
-        // 出厂顺序（见 defaultBuiltInOrder）：每分钟 → 每5/10分钟 → 每半小时 → 每小时 → 当日 → 每周 → 当月 → 11/22零点 → 11/22下午1点半 → 双12 → 今年 → 元旦 → 除夕 → 春节初一 → 2026/2027 二十四节气 48 档
+        // 出厂顺序（见 defaultBuiltInOrder）：每分钟 → 每5/10分钟 → 每半小时 → 每小时 → 当日 → 每周 → 当月 → 11/22零点 → 11/22下午1点半 → 双12 → 今年 → 元旦 → 除夕 → 春节初一 → 2027 二十四节气 24 档
         var added = false
         for (t in defaultBuiltInOrder.reversed()) {
             val info = builtInInfo[t] ?: continue
@@ -2437,13 +2484,13 @@ class MainActivity : Activity() {
     }
 
     /**
-     * v1.0.0.108：把 48 档节气按「此刻之后最近一次交节时刻」重新排序，
+     * v1.0.0.108 / v267：把 24 档节气按「此刻之后最近一次交节时刻」重新排序，
      * 只动节气之间的先后，除夕 / 春节、今年等其它内置项位置一律不碰。
      * 于是「今年倒计时」后面紧跟的就是当前年月日之后最近的那一个节气；
-     * 某档归零跳到下一年后，它的目标变成最远的那一档，自然排到 48 档末尾。
+     * 某档归零跳到下一年后，它的目标变成最远的那一档，自然排到 24 档末尾。
      */
     private fun sortedJieqiTypes(): List<Int> =
-        (BuiltIn.JIEQI_2026_FIRST..BuiltIn.JIEQI_2027_LAST).toList().sortedBy { t ->
+        (BuiltIn.JIEQI_2027_FIRST..BuiltIn.JIEQI_2027_LAST).toList().sortedBy { t ->
             BuiltIn.fixedTargetMillis(t) ?: Long.MAX_VALUE
         }
 
@@ -2485,9 +2532,9 @@ class MainActivity : Activity() {
                 for (t in tail) { m.add(at, t); at++ }
             }
         }
-        // v1.0.0.108：48 档节气整体按「此刻之后最近一次交节时刻」动态排序 ——
+        // v1.0.0.108 / v267：24 档节气整体按「此刻之后最近一次交节时刻」动态排序 ——
         // 紧跟今年 / 除夕 / 春节之后的就是当前年月日之后最近的那一个节气；
-        // 某档归零跳到下一年后目标变成最远的那档，自动挪到 48 档末尾。
+        // 某档归零跳到下一年后目标变成最远的那档，自动挪到 24 档末尾。
         // 只占住原先那些节气槽位，其它内置项（含用户拖出来的顺序）位置一律不动。
         val slots = ArrayList<Int>()
         for (i in m.indices) if (BuiltIn.isJieqi(m[i])) slots.add(i)
