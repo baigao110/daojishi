@@ -352,6 +352,30 @@ object BuiltIn {
         else -> ""
     }
 
+    /**
+     * 内置档位出厂默认备注（主界面补齐内置项 / 编辑页判断「用户有没有自己写备注」共用一份）。
+     * v1.0.0.123（versionCode 259）：由 MainActivity.builtInInfo 挪到这里，避免两处各写一份。
+     */
+    fun defaultRemark(type: Int): String = when (type) {
+        MINUTE -> "距离本分钟结束"
+        FIVE_MIN -> "距离本5分钟结束"
+        TEN_MIN -> "距离本10分钟结束"
+        HALF_HOUR -> "距离本半小时结束"
+        HOUR -> "距离本小时结束"
+        DAY -> "距离今日结束"
+        WEEK -> "距离本周结束"
+        WEDNESDAY_20 -> "距离本周三晚上8点结束"
+        MONTH -> "距离本月结束"
+        NOV22 -> "距离2026年11月22日0点整"
+        NOV22_1330 -> "距离2026年11月22日13点30分"
+        DOUBLE_12 -> "距离双12（12月12日 0点整）"
+        YEAR -> "距离今年结束"
+        CHUXI -> "距离除夕（农历腊月最后一天）"
+        SPRING_FESTIVAL -> "距离春节初一（农历正月初一）"
+        in JIEQI_2026_FIRST..JIEQI_2027_LAST -> "距离${jieqiText(type)}"
+        else -> ""
+    }
+
     /** 除夕 / 春节初一不带年份的出厂备注，用来判定「这是默认备注、可以自动改年份」。 */
     fun plainRemark(type: Int): String = when (type) {
         CHUXI -> "距离除夕（农历腊月最后一天）"
@@ -646,6 +670,10 @@ data class Countdown(
     // 重装 / 覆盖安装 / 「找回小内置」都不会再把它带回来；false（默认）= 归零后照旧保留。
     // 普通倒计时用不上这一格，保存时一律落 false。
     var deleteOnDone: Boolean = false,
+    // v1.0.0.123（versionCode 259）：内置倒计时由用户自己填过备注（与普通倒计时完全同款，
+    // 列表 / 悬浮窗 / 锁屏通知一律按用户写的显示，不再被系统周期文案覆盖）；
+    // false = 沿用出厂的动态周期备注（如「距离18点整结束」）。
+    var remarkCustom: Boolean = false,
 ) {
     /** 是否为系统内置倒计时（当日 / 当月 / 华都云境悦府 / GTA6）——内置项不可删除 */
     fun isBuiltIn(): Boolean = builtIn != BuiltIn.NONE
@@ -710,13 +738,17 @@ data class Countdown(
                         title == BuiltIn.autoYearTitle(builtIn) -> BuiltIn.autoYearTitle(builtIn, fixed)
                         else -> title
                     }
-                    val defaultRemark = BuiltIn.autoYearRemark(builtIn, oldTarget)
-                    remark = when {
-                        remark.isBlank() -> BuiltIn.autoYearRemark(builtIn, fixed)
-                        remark.contains(oldPrefix) -> remark.replace(oldPrefix, newPrefix)
-                        remark == defaultRemark ||
-                            remark == BuiltIn.plainRemark(builtIn) -> BuiltIn.autoYearRemark(builtIn, fixed)
-                        else -> remark
+                    // v1.0.0.123（versionCode 259）：用户自己写的备注一个字都不动，
+                    // 只有出厂默认备注（或还没定备注）才跟着目标年份自动换年
+                    if (!remarkCustom) {
+                        val defaultRemark = BuiltIn.autoYearRemark(builtIn, oldTarget)
+                        remark = when {
+                            remark.isBlank() -> BuiltIn.autoYearRemark(builtIn, fixed)
+                            remark.contains(oldPrefix) -> remark.replace(oldPrefix, newPrefix)
+                            remark == defaultRemark ||
+                                remark == BuiltIn.plainRemark(builtIn) -> BuiltIn.autoYearRemark(builtIn, fixed)
+                            else -> remark
+                        }
                     }
                 }
             }
@@ -945,6 +977,9 @@ data class Countdown(
      */
     fun remarkText(use24Hour: Boolean): String {
         if (!isBuiltIn()) return remark
+        // v1.0.0.123（versionCode 259）：内置项只要用户自己填了备注，就与普通倒计时完全同风格
+        // 原样显示用户备注，不再被系统周期文案覆盖（列表「备注： 」、悬浮窗、锁屏通知三处一致）
+        if (remarkCustom && remark.isNotBlank()) return remark
         // 用户自己指定了目标时刻的内置项：沿用他写的备注，不套「距离18点整结束」这类按系统周期生成的文案
         if (builtInManual) return remark
         if (targetTime <= 0) return remark
