@@ -44,6 +44,19 @@ import java.util.Calendar
 import java.util.Collections
 import java.util.Locale
 
+/**
+ * 「找回小内置」里的一条可恢复项。
+ * v1.0.0.123（versionCode 262）：id 非空 = 按删除时存下的逐条快照（backup_{类型}_{id}）原样插回列表，
+ * 这样新建的内置倒计时和出厂默认那条共用同一档位时也能各自找回；id 为空 = 老版本无逐条快照，
+ * 仍按档位清标记 + 补齐。
+ */
+private data class RestorableBuiltIn(
+    val type: Int,
+    val id: String,
+    val title: String,
+    val subtitle: String
+)
+
 class MainActivity : Activity() {
 
     private lateinit var scrollView: ScrollView
@@ -83,6 +96,31 @@ class MainActivity : Activity() {
     /** 已被用户删除的内置倒计时类型（存 SharedPreferences，避免下次启动又被自动补齐）。 */
     private lateinit var removedPrefs: SharedPreferences
     private val removedBuiltIns = mutableSetOf<Int>()
+
+    /**
+     * v1.0.0.123（versionCode 262）：被删掉的内置倒计时「逐条」记号（"类型:id"）。
+     * 新建内置倒计时与出厂默认项共用同一档位（默认每小时），旧版只按档位记删除、
+     * 找回时又被「同档已有一条在列表里」挡住；逐条记下 id 后，每条删掉时各存一份
+     * 「backup_{类型}_{id}」快照，找回时按 id 直接插回，主界面列表立刻能看到。
+     */
+    private val removedEntryKeys = mutableSetOf<String>()
+
+    private fun removedEntryKey(type: Int, id: String): String = "$type:$id"
+
+    private fun saveRemovedEntryKeys() {
+        removedPrefs.edit()
+            .putStringSet("removed_entry_keys", removedEntryKeys.toSet())
+            .apply()
+    }
+
+    /** 清掉某些已下线档位对应的逐条删除记号（与备份快照一起扫干净）。 */
+    private fun dropRemovedEntryKeys(types: Collection<Int>) {
+        if (types.isEmpty()) return
+        val prefixes = types.map { "$it:" }
+        if (removedEntryKeys.removeAll { k -> prefixes.any { k.startsWith(it) } }) {
+            saveRemovedEntryKeys()
+        }
+    }
 
     /**
      * 出厂内置档位的「已登记」快照（builtin_factory / seen_types）。
@@ -293,6 +331,7 @@ class MainActivity : Activity() {
             removedPrefs.edit()
                 .putStringSet("types", removedBuiltIns.map { it.toString() }.toSet())
                 .apply()
+            dropRemovedEntryKeys(listOf(BuiltIn.CENTURY))
             for (key in removedPrefs.all.keys) {
                 if (key.startsWith("backup_${BuiltIn.CENTURY}_") || key == "backup_${BuiltIn.CENTURY}") {
                     removedPrefs.edit().remove(key).apply()
@@ -361,6 +400,7 @@ class MainActivity : Activity() {
         removedPrefs.edit()
             .putStringSet("types", removedBuiltIns.map { it.toString() }.toSet())
             .apply()
+        dropRemovedEntryKeys(huaduTypes)
         // 清「已完成使命」标记里残留的华都类型（同一份 builtin_removed 偏好）
         val mdSet = removedPrefs.getStringSet("mission_done_types", emptySet())
             ?.toMutableSet() ?: mutableSetOf()
@@ -407,6 +447,7 @@ class MainActivity : Activity() {
                 .putStringSet("types", removedBuiltIns.map { it.toString() }.toSet())
                 .apply()
         }
+        dropRemovedEntryKeys(listOf(BuiltIn.DOUBLE_12))
         val gone = data.filter { it.builtIn == BuiltIn.DOUBLE_12 }
         if (gone.isEmpty()) return
         val ids = gone.map { it.id }.toHashSet()
@@ -439,6 +480,7 @@ class MainActivity : Activity() {
                 .putStringSet("types", removedBuiltIns.map { it.toString() }.toSet())
                 .apply()
         }
+        dropRemovedEntryKeys(retired)
         if (gone.isEmpty()) return
         val ids = gone.map { it.id }.toHashSet()
         data.removeAll { c -> c.id in ids }
@@ -462,6 +504,7 @@ class MainActivity : Activity() {
         for (t in BuiltIn.MIN_2..BuiltIn.HOUR_23) {
             if (removedBuiltIns.remove(t)) marked = true
         }
+        dropRemovedEntryKeys((BuiltIn.MIN_2..BuiltIn.HOUR_23).toList())
         if (wiped || marked) {
             removedPrefs.edit()
                 .putStringSet("types", removedBuiltIns.map { it.toString() }.toSet())
@@ -484,6 +527,7 @@ class MainActivity : Activity() {
         val fresh = defaultBuiltInOrder.filter { it !in seenFactoryTypes }
         if (firstInstall) {
             removedBuiltIns.clear()
+            removedEntryKeys.clear()
             removedPrefs.edit().clear().apply()
         } else if (fresh.isNotEmpty()) {
             // 老版本第一次升级到带「出厂档位登记」的版本：只把当前出厂清单整份登记，
@@ -502,6 +546,7 @@ class MainActivity : Activity() {
                 if (md.remove(t.toString())) {
                     removedPrefs.edit().putStringSet("mission_done_types", md).apply()
                 }
+                dropRemovedEntryKeys(listOf(t))
             }
             if (wiped) {
                 removedPrefs.edit()
@@ -601,6 +646,9 @@ class MainActivity : Activity() {
 
         removedPrefs = getSharedPreferences("builtin_removed", MODE_PRIVATE)
         removedBuiltIns.clear()
+        removedEntryKeys.clear()
+        removedPrefs.getStringSet("removed_entry_keys", emptySet())
+            ?.forEach { removedEntryKeys.add(it) }
         factoryPrefs = getSharedPreferences("builtin_factory", MODE_PRIVATE)
         seenFactoryTypes.clear()
         factoryPrefs.getStringSet("seen_types", emptySet())?.forEach {
@@ -1821,24 +1869,26 @@ class MainActivity : Activity() {
     /**
      * 删除内置倒计时时，把它的完整设置存成快照（JSON 字符串，存在 builtin_removed 里）。
      *
-     * ⚠️ v147：100年内倒计时从 v146 起能存在好几条（个数不限制），再共用一个
-     * 「backup_{类型}」的坑位，后删的那条就会把先删的那份快照顶掉 —— 想找回前一条时发现
-     * 压根没存过。所以这种多出来的类型按「backup_{类型}_{id}」一条一条存；
-     * 只可能有单条的内置类型照旧，顺手把老 key 也写一份，老设备上的快照照样认。
+     * v1.0.0.123（versionCode 262）：新建的内置倒计时和出厂项共用同一个档位（默认每小时），
+     * 所以每条都按「backup_{类型}_{id}」各自存一份；老 key「backup_{类型}」仍同步写一份，
+     * 兼容老版本与按档位补齐的兜底路径。
      */
-    private fun backupKey(type: Int, id: String): String = "backup_$type"
+    private fun backupKey(type: Int, id: String): String =
+        if (id.isNotEmpty()) "backup_${type}_$id" else "backup_$type"
 
     /**
-     * 删除内置倒计时时，把它的完整设置存成快照（JSON 字符串，存在 builtin_removed 里）。
+     * 删除内置倒计时时，把它的完整设置存成快照（JSON 字符串，存在 builtin_removed 里），
+     * 并逐条记下「类型:id」，供「找回小内置」原样插回列表。
      * 只存「设置」，不存目标时间——目标时间由系统按当日 / 当月 / 固定日期重算。
      */
     private fun saveBuiltInBackup(c: Countdown) {
         val json = CountdownStore.toJson(c).toString()
         removedPrefs.edit()
             .putString(backupKey(c.builtIn, c.id), json)
+            .putString("backup_${c.builtIn}", json)
             .apply()
-        // 每个内置项永远只有一条，老 key 就是「backup_{类型}」这一份（老版本认的也是它）
-        removedPrefs.edit().putString("backup_${c.builtIn}", json).apply()
+        removedEntryKeys.add(removedEntryKey(c.builtIn, c.id))
+        saveRemovedEntryKeys()
     }
 
     /** 读出某个内置倒计时被删除时的设置快照；老版本删除的没有快照，返回 null。 */
@@ -1847,8 +1897,8 @@ class MainActivity : Activity() {
     /**
      * 读出某条内置倒计时被删除时的设置快照。
      *
-     * @param id 指定条目 id 就按「backup_{类型}_{id}」取（100年内倒计时能存多条，每条各存一份）；
-     *           0 表示只认老式的「backup_{类型}」那一份。老版本删的没有分 key，回落一下也能读出来。
+     * @param id 指定条目 id 就按「backup_{类型}_{id}」取；空表示只认老式的「backup_{类型}」那一份。
+     *           老版本删的没有分 key，回落一下也能读出来。
      */
     private fun loadBuiltInBackup(type: Int, id: String): Countdown? {
         val json = if (id.isNotEmpty()) {
@@ -1872,49 +1922,89 @@ class MainActivity : Activity() {
             .apply()
     }
 
-    /** 恢复已被删除的内置倒计时（重新纳入自动补齐），可一次恢复多个。 */
     /**
-     * v149：恢复已被删除的内置倒计时（重新纳入自动补齐），可一次恢复多个。
+     * 恢复已被删除的内置倒计时，可一次恢复多个。
      *
-     * @param ids 老接口，留着不动（v159 起已经没有哪一档会存多条，传空就行）。
+     * v1.0.0.123（versionCode 262）：改为「按条目」恢复，不再走 ensureBuiltInTimers() 的按档位补齐 ——
+     * 出厂那条「每小时倒计时」通常会留在列表里，按档位补齐会被 `data.any { it.builtIn == type }`
+     * 直接挡掉，导致删掉新建内置再找回时主界面列表里什么都没多出来。
+     * 现在每条删除时都存了逐条快照，找回时按 id 把那条原样插回 data，列表立即出现。
      */
-    private fun restoreBuiltIn(types: IntArray, ids: List<String> = emptyList()) {
+    private fun restoreBuiltIn(items: List<RestorableBuiltIn>) {
         var changed = false
-        for (t in types) {
-            if (removedBuiltIns.remove(t)) changed = true
+        for (item in items) {
+            if (item.id.isNotEmpty()) {
+                val key = removedEntryKey(item.type, item.id)
+                if (removedEntryKeys.remove(key)) changed = true
+                if (data.any { it.id == item.id }) continue
+                val backup = loadBuiltInBackup(item.type, item.id)
+                    ?: loadBuiltInBackup(item.type)
+                    ?: continue
+                backup.id = item.id
+                backup.builtIn = item.type
+                if (backup.title.isBlank()) backup.title = item.title
+                backup.finished = false
+                backup.refreshBuiltInTarget()
+                data.add(backup)
+                changed = true
+                // 该档位已无其它「被删条目」且列表里已有同档内置时，清掉旧的按档位删除标记
+                if (removedEntryKeys.none { it.startsWith("${item.type}:") } &&
+                    data.any { it.builtIn == item.type } &&
+                    removedBuiltIns.remove(item.type)
+                ) changed = true
+            } else {
+                // 老版本删除的、没有逐条快照：照旧按档位清标记 + 补齐
+                if (removedBuiltIns.remove(item.type)) changed = true
+                val def = builtInInfo[item.type] ?: continue
+                if (ensureBuiltIn(item.type, def.first, def.second)) changed = true
+            }
         }
         if (changed) {
+            saveRemovedEntryKeys()
             removedPrefs.edit()
                 .putStringSet("types", removedBuiltIns.map { it.toString() }.toSet())
                 .apply()
+            CountdownStore.save(this, data)
         }
-        // 兜底：某些项可能既不在列表里、也没有被标记删除（例如被改成普通倒计时），
-        // 这里统一补齐，保证点「确定」之后出厂顺序里那些内置项真的回到列表里
-        if (ensureBuiltInTimers()) changed = true
         applyBuiltInOrder()
-        if (changed) CountdownStore.save(this, data)
         rebuildList()
         syncService()
     }
 
     /**
      * 当前「不在列表里」的内置倒计时：
-     * 既包括用户删掉的（记在 removedBuiltIns 里），也包括列表里查不到该类型的。
+     * ① 逐条记下删除的内置项（新建内置 / 改名内置 / 出厂项，按快照里的名字列出）；
+     * ② 老版本只有按档位删除标记、没有逐条快照的，照旧按档位补一条入口。
      * 为空表示出厂顺序里的内置倒计时都在列表里，此时不需要显示「恢复内置」。
      */
-    private fun missingBuiltIns(): List<Triple<Int, String, String>> =
-        builtInDefs.filter { def ->
-            val t = def.first
-            (t in removedBuiltIns
-                || data.none { it.builtIn == t })
-                && !CountdownStore.isMissionDone(this, t)
-        }.map { def ->
-            // 找回清单里显示删除时存下来的名字（新建内置 / 改名内置都会存快照）；
-            // 没有快照或名字空着时才退回出厂默认名，免得一律显示「每小时倒计时」
-            val saved = loadBuiltInBackup(def.first)
-            val title = saved?.title?.takeIf { it.isNotBlank() } ?: def.second
-            Triple(def.first, title, def.third)
+    private fun missingBuiltIns(): List<RestorableBuiltIn> {
+        val out = ArrayList<RestorableBuiltIn>()
+        for (key in removedEntryKeys) {
+            val sep = key.indexOf(':')
+            if (sep <= 0) continue
+            val type = key.substring(0, sep).toIntOrNull() ?: continue
+            if (type !in defaultBuiltInOrder) continue
+            val id = key.substring(sep + 1)
+            if (id.isEmpty() || data.any { it.id == id }) continue
+            if (CountdownStore.isMissionDone(this, type)) continue
+            val saved = loadBuiltInBackup(type, id) ?: continue
+            val def = builtInInfo[type]
+            val title = saved.title.takeIf { it.isNotBlank() } ?: def?.first ?: ""
+            out.add(RestorableBuiltIn(type, id, title, def?.second ?: ""))
         }
+        for (def in builtInDefs) {
+            val t = def.first
+            if (removedEntryKeys.any { it.startsWith("$t:") }) continue
+            if ((t in removedBuiltIns || data.none { it.builtIn == t }) &&
+                !CountdownStore.isMissionDone(this, t)
+            ) {
+                val saved = loadBuiltInBackup(t)
+                val title = saved?.title?.takeIf { it.isNotBlank() } ?: def.second
+                out.add(RestorableBuiltIn(t, "", title, def.third))
+            }
+        }
+        return out
+    }
 
     /**
      * v1.0.0.79：加号菜单里的「计时器」。
@@ -2156,16 +2246,16 @@ class MainActivity : Activity() {
             positiveText = "好呀，找回",
             negativeText = "先留着",
             onPositive = {
-                val types = missing.filterIndexed { i, _ -> checked[i] }.map { it.first }
-                if (types.isEmpty()) {
+                val picked = missing.filterIndexed { i, _ -> checked[i] }
+                if (picked.isEmpty()) {
                     Toast.makeText(this, "还没勾选任何小内置倒计时呢", Toast.LENGTH_SHORT).show()
                 } else {
-                    val restored = types.count { loadBuiltInBackup(it) != null }
-                    restoreBuiltIn(types.toIntArray())
+                    val restored = picked.count { loadBuiltInBackup(it.type, it.id) != null }
+                    restoreBuiltIn(picked)
                     val msg = if (restored > 0)
-                        "已经把 ${types.size} 个小内置倒计时找回来啦（其中 $restored 个还原了原来的设置）"
+                        "已经把 ${picked.size} 个小内置倒计时找回来啦（其中 $restored 个还原了原来的设置）"
                     else
-                        "已经把 ${types.size} 个小内置倒计时找回来啦"
+                        "已经把 ${picked.size} 个小内置倒计时找回来啦"
                     Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
                 }
             }
@@ -2223,7 +2313,7 @@ class MainActivity : Activity() {
                     setPadding(dp(8), 0, 0, 0)
                 }
                 texts.addView(TextView(this).apply {
-                    text = def.second
+                    text = def.title
                     setTextColor(Color.parseColor("#FFFFFFFF"))
                     textSize = 15f
                     setLineSpacing(0f, 1.15f)
@@ -2233,7 +2323,7 @@ class MainActivity : Activity() {
                         LinearLayout.LayoutParams.WRAP_CONTENT)
                 })
                 texts.addView(TextView(this).apply {
-                    text = def.third
+                    text = def.subtitle
                     setTextColor(Color.parseColor("#FFC6D5EF"))
                     textSize = 12.5f
                     setLineSpacing(0f, 1.15f)
