@@ -205,12 +205,19 @@ object BuiltIn {
     // 与「每周倒计时」同款周期滚动：目标为「本周三 20:00」（本周三没到就今晚 8 点，
     // 过了就下周三 20:00），归零那一帧系统自己推到下一周，卡片 / 悬浮窗与其它内置项同款。
     const val WEDNESDAY_20 = 109
+    // ---- v1.0.0.123（versionCode 265）：元旦倒计时（公历 1 月 1 日 00:00，北京时间）----
+    // 与除夕 / 春节初一完全同款：归零自动跳下一年、标题与备注跟随目标年份、
+    // 滚动型不给换音入口、出厂登记保证全新安装 / 覆盖安装可找回、悬浮窗同步。
+    const val NEW_YEAR_DAY = 110
 
     /** 是不是二十四节气档（2026 / 2027 共 48 档）。 */
     fun isJieqi(type: Int): Boolean = type in JIEQI_2026_FIRST..JIEQI_2027_LAST
 
     /** 是不是农历新年档（除夕 / 春节初一）。 */
     fun isLunarNewYear(type: Int): Boolean = type == CHUXI || type == SPRING_FESTIVAL
+
+    /** 是不是公历元旦档（每年 1 月 1 日 00:00）。 */
+    fun isNewYearDay(type: Int): Boolean = type == NEW_YEAR_DAY
 
     /**
      * 春节（正月初一）公历日期表：年 → [月, 日]（北京时间）。
@@ -281,6 +288,36 @@ object BuiltIn {
         return "距离${year}年${label}（${month}月${day}日 00:00）结束"
     }
 
+    /**
+     * v1.0.0.123（versionCode 265）：元旦档「当前时刻之后最近的一次」目标时刻
+     * （每年 1 月 1 日 00:00:00，北京时间 UTC+8，与除夕同一时区口径）。
+     * 归零自动跳到下一年，不停在 0；当前 2026 年内取到 2027-01-01 00:00，
+     * 于是出厂标题就是「2027年元旦倒计时」。
+     */
+    private fun newYearDayNextMillis(now: Long): Long {
+        val tz = TimeZone.getTimeZone("GMT+08:00")
+        val cal = Calendar.getInstance(tz)
+        var last = 0L
+        for (year in 2027..(2027 + 200)) {
+            cal.clear()
+            cal.set(year, Calendar.JANUARY, 1, 0, 0, 0)
+            cal.set(Calendar.MILLISECOND, 0)
+            last = cal.timeInMillis
+            if (last > now) return last
+        }
+        return last
+    }
+
+    /** 元旦档归零跳年后动态生成的备注，与除夕同一句式。 */
+    fun newYearDayRemark(targetMillis: Long): String {
+        val cal = Calendar.getInstance(TimeZone.getTimeZone("GMT+08:00"))
+        cal.timeInMillis = targetMillis
+        val year = cal.get(Calendar.YEAR)
+        val month = cal.get(Calendar.MONTH) + 1
+        val day = cal.get(Calendar.DAY_OF_MONTH)
+        return "距离${year}年元旦（${month}月${day}日 00:00）结束"
+    }
+
     private val JIEQI_NAMES = arrayOf(
         "小寒", "大寒", "立春", "雨水", "惊蛰", "春分", "清明", "谷雨",
         "立夏", "小满", "芒种", "夏至", "小暑", "大暑", "立秋", "处暑",
@@ -349,18 +386,19 @@ object BuiltIn {
         return cal.get(Calendar.YEAR)
     }
 
-    /** v1.0.0.71：归零跳年需要自动改年份的三档（48 节气 + 除夕 + 春节初一）。 */
-    fun isAutoYear(type: Int): Boolean = isJieqi(type) || isLunarNewYear(type)
+    /** v1.0.0.71 / v265：归零跳年需要自动改年份的几档（48 节气 + 除夕 + 春节初一 + 元旦）。 */
+    fun isAutoYear(type: Int): Boolean = isJieqi(type) || isLunarNewYear(type) || isNewYearDay(type)
 
-    /** v1.0.0.71：三档当前目标所在年份；老数据（targetMillis<=0）退回出厂年份。 */
+    /** 当前目标所在年份；老数据（targetMillis<=0）退回出厂年份。 */
     fun autoYearOf(type: Int, targetMillis: Long = 0L): Int = when {
         isJieqi(type) -> jieqiYear(type, targetMillis)
         isLunarNewYear(type) -> if (targetMillis > 0) lunarNewYearYear(type, targetMillis) else 2026
+        isNewYearDay(type) -> if (targetMillis > 0) lunarNewYearYear(type, targetMillis) else 2027
         else -> 0
     }
 
     /**
-     * v1.0.0.71：带年份的标题。48 节气沿用 jieqiTitle；除夕 / 春节初一出厂名不带年份，
+     * 带年份的标题。48 节气沿用 jieqiTitle；除夕 / 春节初一 / 元旦出厂名不带年份，
      * 但目标时间一确定就补上「20xx年」前缀，归零跳年时再整体替换成新年份。
      * targetMillis=0 时返回不带年份的出厂名，供下拉框 / 恢复内置对话框使用。
      */
@@ -369,19 +407,22 @@ object BuiltIn {
         type == CHUXI -> if (targetMillis > 0) "${autoYearOf(type, targetMillis)}年除夕倒计时" else "除夕倒计时"
         type == SPRING_FESTIVAL ->
             if (targetMillis > 0) "${autoYearOf(type, targetMillis)}年春节初一倒计时" else "春节初一倒计时"
+        type == NEW_YEAR_DAY ->
+            if (targetMillis > 0) "${autoYearOf(type, targetMillis)}年元旦倒计时" else "元旦倒计时"
         else -> ""
     }
 
-    /** 除夕 / 春节初一不带年份的出厂备注，用来判定「这是默认备注、可以自动改年份」。 */
+    /** 除夕 / 春节初一 / 元旦不带年份的出厂备注，用来判定「这是默认备注、可以自动改年份」。 */
     fun plainRemark(type: Int): String = when (type) {
         CHUXI -> "距离除夕（农历腊月最后一天）"
         SPRING_FESTIVAL -> "距离春节初一（农历正月初一）"
+        NEW_YEAR_DAY -> "距离元旦（公历1月1日）"
         else -> ""
     }
 
     /**
-     * v1.0.0.71：三档归零跳年后写回卡片的默认备注（措辞照旧，只把年份换成目标所在年）。
-     * 节气用目标实际交节时刻，农历新年沿用「农历腊月最后一天 / 正月初一」那句出厂文案。
+     * 归零跳年后写回卡片的默认备注（措辞照旧，只把年份换成目标所在年）。
+     * 节气用目标实际交节时刻，农历新年 / 元旦沿用带日期说明的出厂文案。
      */
     fun autoYearRemark(type: Int, targetMillis: Long): String {
         if (targetMillis <= 0 || !isAutoYear(type)) return ""
@@ -396,8 +437,12 @@ object BuiltIn {
             val mm = String.format("%02d", cal.get(Calendar.MINUTE))
             return "距离${year}年${name}（${month}月${day}日 ${hh}:${mm}）"
         }
-        return if (type == CHUXI) "距离${year}年除夕（农历腊月最后一天）"
-               else "距离${year}年春节初一（农历正月初一）"
+        return when (type) {
+            CHUXI -> "距离${year}年除夕（农历腊月最后一天）"
+            SPRING_FESTIVAL -> "距离${year}年春节初一（农历正月初一）"
+            NEW_YEAR_DAY -> "距离${year}年元旦（公历1月1日）"
+            else -> ""
+        }
     }
 
     /** 节气档的「年月日 时分」文案，卡片备注与出厂备注共用。 */
@@ -476,6 +521,8 @@ object BuiltIn {
         if (isJieqi(type)) return jieqiNextMillis(type, System.currentTimeMillis())
         // v1.0.0.67（208）：除夕 / 春节初一与「今年倒计时」同款 —— 归零自动把目标推到下一年。
         if (isLunarNewYear(type)) return lunarNewYearNextMillis(type, System.currentTimeMillis())
+        // v1.0.0.123（versionCode 265）：元旦，每年 1 月 1 日 00:00（北京时间），归零自动跳下一年。
+        if (isNewYearDay(type)) return newYearDayNextMillis(System.currentTimeMillis())
         // v1.0.0.108：每周三晚上8点，取「当前时刻之后最近的一个周三 20:00」，归零自动进下一周。
         if (type == WEDNESDAY_20) return wednesday20NextMillis(System.currentTimeMillis())
         val cal = Calendar.getInstance()
@@ -605,7 +652,7 @@ object BuiltIn {
         in JIEQI_2027_FIRST..JIEQI_2027_LAST ->
             jieqiTitle(type, targetMillis)
         // v1.0.0.71：传了目标时刻就带年份（跳年自动改），不传仍是出厂短名
-        CHUXI, SPRING_FESTIVAL -> autoYearTitle(type, targetMillis)
+        CHUXI, SPRING_FESTIVAL, NEW_YEAR_DAY -> autoYearTitle(type, targetMillis)
         else -> "内置倒计时"
     }
 }
@@ -683,6 +730,7 @@ data class Countdown(
         BuiltIn.WEDNESDAY_20,  // v1.0.0.108：每周三晚上8点，与每周同脉（归零自动进下一周）
         BuiltIn.YEAR,  // v165：今年倒计时与每小时同脉（归零自动进下一年），不给换音入口
         BuiltIn.CHUXI, BuiltIn.SPRING_FESTIVAL,  // v208：除夕 / 春节初一与今年同款，不给换音入口
+        BuiltIn.NEW_YEAR_DAY,  // v265：元旦与除夕同款滚动，不给换音入口
         BuiltIn.DOUBLE_11  // 双11（已退役）；双12 自 203 起是固定目标，可按固定档挑提示音
     ) || builtIn in BuiltIn.MIN_2..BuiltIn.HOUR_23  // v151：每2~9分钟 / 每2~23小时，一律同款不给换音
 
@@ -1034,6 +1082,9 @@ data class Countdown(
             BuiltIn.CHUXI, BuiltIn.SPRING_FESTIVAL ->
                 // v1.0.0.67（208）：农历新年两档归零跳年后备注跟着目标年份一起变
                 BuiltIn.lunarNewYearRemark(builtIn, targetTime)
+            BuiltIn.NEW_YEAR_DAY ->
+                // v265：元旦与除夕同款，归零跳年后备注跟着目标年份一起变
+                BuiltIn.newYearDayRemark(targetTime)
             else -> remark
         }
     }
