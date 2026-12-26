@@ -78,9 +78,10 @@ class AddEditActivity : Activity() {
         val saveBtn = findViewById<Button>(R.id.btnSave)
         val cancelBtn = findViewById<Button>(R.id.btnCancel)
 
-        // 内置倒计时同样可以编辑：名字 / 颜色 / 显示模式 / 跳秒动画 / 备注随便改。
-        // 日期时间那栏填了也不会生效 —— 内置倒计时的时刻是系统自己往下跳的（每小时 / 每半小时 / 当日 /
-        // 每周 / 每月），保存时仍写回系统此刻的目标，它永远是内置倒计时，不会被降级成普通倒计时。
+        // 内置倒计时同样可以编辑：名字 / 颜色 / 显示模式 / 跳秒动画 / 备注 / 目标时刻都能改。
+        // 日期时间那栏如果挑了与系统自动周期（每小时 / 每半小时 / 当日 / 每周 / 每月 …）不同的时刻，
+        // 就按用户挑的目标时间倒计时（builtInManual = true），不再被系统自动滚动覆盖；
+        // 若保持系统周期那一格，照旧一格格往下跳。无论怎么改，它永远是内置倒计时，不会被降级成普通倒计时。
         val builtInEdit = c != null && c.isBuiltIn()
         // 提示音这扇门只关给「周期滚动型」内置项：每分钟 / 每5分钟 / 每10分钟 / 每半小时 /
         // 每小时 / 当日 / 每周 / 每月，它们的目标时刻是系统一格格往下跳的，归零照旧响默认提示音，
@@ -117,7 +118,7 @@ class AddEditActivity : Activity() {
 
         if (c != null) {
             titleEt.setText(c.title)
-            // 内置项显示的是「系统此刻算出来的目标时间」，而不是磁盘上可能已过期的旧值
+            // 内置项显示系统此刻算出来的目标时间（若用户自己指定过时刻，currentBuiltInTarget 会返回那个时刻）
             val shownTarget = if (c.isBuiltIn()) c.currentBuiltInTarget() else c.targetTime
             val cal = Calendar.getInstance().apply { timeInMillis = shownTarget }
             datePicker.updateDate(
@@ -539,12 +540,27 @@ class AddEditActivity : Activity() {
             // 内置项那一刻是系统自己算的，得先问它；目标已经过去了就把这一轮顺延到
             // 「现在 + 这一轮的时长」，免得刚存下去立刻又归零、一下接一下地响
             val saveNow = AlignedClock.now()
+            // 系统此刻为该内置档算出的自动目标时刻（与这条自己有没有手动指定过时刻无关），
+            // 用来判断「用户在目标日期 / 目标时间里挑的是不是另有所指」。
+            val autoTarget = if (finalBuiltIn == BuiltIn.NONE) target
+                else Countdown(builtIn = finalBuiltIn).currentBuiltInTarget()
+            // 新建 / 编辑内置倒计时：只要挑的目标时刻与系统自动周期不同，就记成这条自己的目标时间，
+            // 由 builtInManual 拦住系统的自动滚动，真正按用户挑的目标时间倒计时；
+            // 挑的正是系统周期那一格，则照旧跟着系统一格格往下跳。
+            val manualTarget = finalBuiltIn != BuiltIn.NONE && target != autoTarget
             // v170：「是否循环」落盘 —— 内置倒计时一律按它的档位算（周期滚动型=是，华都 / GTA6=否），
             // 这一格改不动它；普通倒计时才认这一格：用户动过就以他挑的为准，没动过沿用存着的 loop。
             // （同样不看这一格「此刻显示什么」，显示万一被系统冲回第 0 项「否」也绝不会把「是」写坏。）
             val loopNow = if (finalBuiltIn != BuiltIn.NONE) BuiltIn.isRolling(finalBuiltIn)
                 else if (loopTouched) (loopSpinner.selectedItemPosition == 1) else loop
-            val loopRef = if (finalBuiltIn != BuiltIn.NONE) (c?.currentBuiltInTarget() ?: target) else target
+            // 记下「这一轮有多长」（循环重新计时就照它一轮轮往下转）：手动目标优先用用户挑的跨度，
+            // 目标已过去则退回系统周期；目标已经过去了就把这一轮顺延到「现在 + 这一轮的时长」，
+            // 免得刚存下去立刻又归零、一下接一下地响
+            val loopRef = when {
+                finalBuiltIn == BuiltIn.NONE -> target
+                manualTarget && target > saveNow -> target
+                else -> autoTarget
+            }
             val loopSpan = (loopRef - saveNow).coerceAtLeast(1000L)
             val finalTarget = if (loopNow && target <= saveNow) saveNow + loopSpan else target
 
@@ -554,12 +570,12 @@ class AddEditActivity : Activity() {
                 val existing = list.find { it.id == c.id }
                 if (existing != null) {
                     existing.title = titleEt.text.toString()
-                    // 内置项：目标时刻由系统自己往下跳（每小时 / 每半小时 / 当日 / 每周 / 当月），
-                    // 用户在这里改的日期时间不会存盘，免得下一帧就被系统算出来的目标覆盖掉、看着像「白改」。
+                    // 内置项若被用户另挑了目标时间，就按那个时刻存盘并打上 builtInManual，
+                    // 系统刷新时不会再把它覆盖成下一格；没另挑则写回系统自动目标。
                     // 无论怎么改，它都还是内置倒计时（ BuiltIn 保持原样，绝不降级成普通倒计时）。
-                    val sysTarget = if (existing.builtIn != BuiltIn.NONE) existing.currentBuiltInTarget()
-                        else finalTarget
-                    existing.targetTime = sysTarget
+                    existing.targetTime = if (finalBuiltIn == BuiltIn.NONE || manualTarget)
+                        finalTarget else autoTarget
+                    existing.builtInManual = manualTarget
                     existing.customColorArgb = colors[colorSpinner.selectedItemPosition]
                     // v164：内置这一档摆的是整份模式，第几格就是几号，直接按格号取
                     existing.displayMode = if (pickedBuiltIn != BuiltIn.NONE) {
@@ -606,7 +622,7 @@ class AddEditActivity : Activity() {
                 }
                 val added = Countdown(
                         title = titleEt.text.toString(),
-                        targetTime = target,
+                        targetTime = finalTarget,
                         customColorArgb = colors[colorSpinner.selectedItemPosition],
                         // v164：内置这一档摆的是整份模式，第几格就是几号模式
                         displayMode = if (pickedBuiltIn != BuiltIn.NONE) {
@@ -618,9 +634,10 @@ class AddEditActivity : Activity() {
                         },
                         animStyle = animSpinner.selectedItemPosition,
                         remark = remarkEt.text.toString(),
-                        // 内置项的目标时刻由系统自己往下跳，这里填的日期时间只是个起点，
-                        // 存下来也不会把它降级成普通倒计时
+                        // 内置项若另挑了目标时刻就按它倒计时（builtInManual = true），
+                        // 否则由系统自己往下跳；无论哪种都还是内置倒计时
                         builtIn = finalBuiltIn,
+                        builtInManual = manualTarget,
                         soundUri = if (soundOn) draftSoundUri else null,
                         // v163：循环（归零重新计时）与内置项那颗「启用自定义提示音」开关
                         loop = loopNow,
@@ -629,10 +646,11 @@ class AddEditActivity : Activity() {
                         // v1.0.0.121：归零后删除（内置项）
                         deleteOnDone = deleteOnDoneNow
                     )
-                // 内置项的目标时刻交给系统按当前时刻重算成「下一个边界」，
+                // 没另挑目标时刻的内置项，交给系统按当前时刻重算成「下一个边界」，
                 // 否则新建时日期默认今天、时刻≈现在，勾了「归零后删除」的话
-                // 下一次 tick 就被当成已归零直接收割掉，看着像「加了又没了」。
-                if (finalBuiltIn != BuiltIn.NONE) added.refreshBuiltInTarget()
+                // 下一次 tick 就被当成已归零直接收割掉，看着像「加了又没了」；
+                // 用户自己挑了目标时刻的（builtInManual = true）保持他挑的那一格不动。
+                if (finalBuiltIn != BuiltIn.NONE && !manualTarget) added.refreshBuiltInTarget()
                 list.add(added)
             }
             CountdownStore.save(this, list)
