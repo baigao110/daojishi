@@ -121,13 +121,26 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
                 android:background="@drawable/field_bg"
-                android:padding="4dp">
+                android:padding="4dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
 
                 <TimePicker
                     android:id="@+id/timePicker"
-                    android:layout_width="match_parent"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
+                    android:layout_weight="2"
                     android:timePickerMode="spinner" />
+
+                <!-- v1.0.0.123（versionCode 261）：原生「秒」滚轮，与 TimePicker 内部
+                     时 / 分滚轮同款系统 NumberPicker，风格与功能完全一致。 -->
+                <NumberPicker
+                    android:id="@+id/secondPicker"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginTop="16dp"
+                    android:layout_marginBottom="16dp" />
             </LinearLayout>
 
 
