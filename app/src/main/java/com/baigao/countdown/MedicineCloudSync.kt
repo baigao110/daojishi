@@ -137,7 +137,33 @@ object MedicineCloudSync {
         MedicineReminder.restoreRecords(ctx, taken, makeup, at)
     }
 
-    /** 解析云端文件内容：新的 backups 数组，或旧版单份快照（自动兼容）。 */
+    /**
+     * v1.0.0.123（versionCode 268）：一份备份的「内容指纹」，只比对吃药记录本身，
+     * 忽略备份 id 与备份时间。收到重复点击「备份记录」时，云端会留下多份内容完全
+     * 相同的快照，导致「删除记录 / 恢复记录」里同一份吃药记录反复出现。
+     */
+    private fun contentKey(json: JSONObject): String {
+        fun stringSet(key: String): List<String> {
+            val arr = json.optJSONArray(key) ?: return emptyList()
+            val list = ArrayList<String>()
+            for (i in 0 until arr.length()) {
+                val s = arr.optString(i, "")
+                if (s.isNotBlank()) list.add(s)
+            }
+            return list.distinct().sorted()
+        }
+        val at = json.optJSONObject("takenAt")?.let { obj ->
+            val keys = ArrayList<String>()
+            val it = obj.keys()
+            while (it.hasNext()) keys.add(it.next())
+            keys.sorted().joinToString(",") { k -> "$k=${obj.optLong(k, 0L)}" }
+        } ?: ""
+        return "t=${stringSet("taken").joinToString(",")}" +
+                "|m=${stringSet("makeup").joinToString(",")}" +
+                "|a=$at"
+    }
+
+    /** 解析云端文件内容：新的 backups 数组，或旧版单份快照（自动兼容）；内容重复的只保留最新一份。 */
     private fun entriesOf(content: String?): List<Entry> {
         if (content.isNullOrBlank()) return emptyList()
         val root = try {
@@ -154,7 +180,8 @@ object MedicineCloudSync {
                 val time = e.optLong("time", 0L)
                 out.add(Entry(id, time, e))
             }
-            return out.sortedByDescending { it.time }
+            // 按时间倒序后按内容去重：同一份吃药记录只显示 / 可删一次，保留最新那份
+            return out.sortedByDescending { it.time }.distinctBy { contentKey(it.json) }
         }
         // v1 旧格式：根上直接是 taken / makeup / takenAt
         if (root.has("taken") || root.has("makeup")) {
@@ -258,11 +285,13 @@ object MedicineCloudSync {
                 val now = System.currentTimeMillis()
                 val last = prefs(app).getLong(KEY_LAST_TOUCH, 0L)
                 if (now - last < TOUCH_INTERVAL) return@execute
-                val content = remoteState()
-                if (content.isBlank()) return@execute
-                val entries = entriesOf(content)
+                val entries = entriesOf(remoteState())
                 if (entries.isEmpty()) return@execute
-                val (code, _) = request("PUT", content, true)
+                // 保活回写时顺手收敛历史重复备份，避免云端一份吃药记录存成多份
+                val arr = JSONArray()
+                entries.forEach { arr.put(it.json) }
+                val root = JSONObject().put("v", 2).put("backups", arr)
+                val (code, _) = request("PUT", root.toString(), true)
                 if (code in 200..299) prefs(app).edit().putLong(KEY_LAST_TOUCH, now).apply()
             } catch (_: Throwable) {
                 // 保活失败不影响任何功能
@@ -270,35 +299,35 @@ object MedicineCloudSync {
         }
     }
 
-    /** 新建一份云端备份（追加到 backups 数组，不覆盖旧备份），不需要令牌。 */
+    /** 新建一份云端备份（追加到 backups 数组，不覆盖旧备份），不需要令牌；内容完全相同的不再重复创建。 */
     fun backup(ctx: Context, cb: (Result) -> Unit) {
         val app = ctx.applicationContext
         executor.execute {
             try {
-                val content = remoteState()
-                val root = if (content.isNotBlank()) {
-                    try {
-                        JSONObject(content)
-                    } catch (_: Throwable) {
-                        JSONObject()
-                    }
-                } else JSONObject()
+                val existing = entriesOf(remoteState())
+                val arr = JSONArray()
+                existing.forEach { arr.put(it.json) }
 
-                val arr = root.optJSONArray("backups") ?: JSONArray()
-                // 旧版单份格式先转成一份备份，避免升级后第一次备份把老记录弄丢
-                if (root.optJSONArray("backups") == null && (root.has("taken") || root.has("makeup"))) {
-                    arr.put(
-                        JSONObject()
-                            .put("id", "legacy")
-                            .put("time", root.optLong("updatedAt", 0L))
-                            .put("taken", root.optJSONArray("taken") ?: JSONArray())
-                            .put("makeup", root.optJSONArray("makeup") ?: JSONArray())
-                            .put("takenAt", root.optJSONObject("takenAt") ?: JSONObject())
-                    )
-                }
                 val now = System.currentTimeMillis()
                 val id = "b$now-" + UUID.randomUUID().toString().take(8)
-                arr.put(newSnapshot(app, id, now))
+                val snapshot = newSnapshot(app, id, now)
+                val key = contentKey(snapshot)
+                val duplicate = existing.firstOrNull { contentKey(it.json) == key }
+                if (duplicate != null) {
+                    // 吃药记录没变就不追加重复备份；顺手把历史重复份数收敛为一份
+                    val cleaned = existing.size > 1
+                    if (cleaned) {
+                        val cloudRoot = JSONObject().put("v", 2).put("backups", arr)
+                        val (cc, cbBody) = request("PUT", cloudRoot.toString(), true)
+                        if (cc !in 200..299) {
+                            cb(Result(false, errorText(cc, cbBody))); return@execute
+                        }
+                    }
+                    prefs(app).edit().putLong(KEY_LAST_SYNC, duplicate.time).apply()
+                    cb(Result(true, "云端已有一份内容完全相同的吃药备份（${duplicate.summary().timeText}），没有重复创建。${if (cleaned) "已顺手清理云端历史重复备份。" else ""}"))
+                    return@execute
+                }
+                arr.put(snapshot)
 
                 val cloudRoot = JSONObject().put("v", 2).put("backups", arr)
                 val (pc, pb) = request("PUT", cloudRoot.toString(), true)
