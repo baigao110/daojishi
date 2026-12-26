@@ -103,8 +103,9 @@ class AddEditActivity : Activity() {
 
         colorSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, colorNames)
         (colorSpinner.adapter as ArrayAdapter<*>).setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-        // v164：内置这一档把「全部显示模式」一列到底（第几格就是几号模式，
-        // 挑哪个都按这条自己的格式落地）；普通倒计时照旧只摆它用得上的那几档
+        // v164 / v1.0.0.123（versionCode 257）：无论内置还是普通倒计时，
+        // 「显示模式」下拉框都把全部 12 种格式一列到底（第几格就是几号模式，挑哪个都按它原样落地）；
+        // 内置项的标准模式 =「x年x月x日x时x分x秒」，任意一个单位为零就不显示该单位
         val modeNameList = if (pickedBuiltIn != BuiltIn.NONE) CountdownFormatter.allModeNames()
             else CountdownFormatter.modeNames(pickedBuiltIn)
         // 「显示模式」下拉框：唯一挑显示方式的地方，选项与该倒计时的可选模式一致
@@ -153,9 +154,8 @@ class AddEditActivity : Activity() {
             dateLabel.text = "目标日期 · " + TargetTimeText.weekdayOfDate(y, m, d)
         }
 
-        //「标准模式」那三行平时先按当前类型摆好；这条倒计时只剩一种显示时（例如「每分钟」：
-        // 它的标准模式就是秒模式，再留一档「秒模式」只是同句话换个名字），applyModeBlock()
-        // 会把标题、下拉框和那句说明一起收掉 —— 没有第二档可挑就不占地方。
+        //「标准模式」那一栏摆着全部显示格式（内置 / 普通一视同仁），applyModeBlock()
+        // 负责在真的只剩一种模式时把标题和下拉框一起收掉。
 
         val builtInSpinner = findViewById<Spinner>(R.id.builtInSpinner)
         // v163：「是否循环」下拉框 —— 挑「是」归零就重新起一轮，挑「否」归零就停住
@@ -296,8 +296,7 @@ class AddEditActivity : Activity() {
 
         /** 这条倒计时只剩一种显示模式时，把「标准模式」标题 / 下拉框一起收掉。 */
         fun applyModeBlock() {
-            // v164：内置这一档下拉框恒展开（它摆的是整份模式，永远有得挑）；
-            // 普通倒计时照旧 —— 只剩一种显示时（例如「每分钟」）把标题 / 下拉框一起收掉
+            // v1.0.0.123（versionCode 257）：全部 12 种格式全开，永远有得挑，下拉框恒展开
             val single = pickedBuiltIn != BuiltIn.NONE &&
                 !CountdownFormatter.hasModeSwitch(pickedBuiltIn)
             standardSpinner.visibility = if (single) View.GONE else View.VISIBLE
@@ -323,8 +322,7 @@ class AddEditActivity : Activity() {
                 if (pickedBuiltIn != BuiltIn.NONE) View.VISIBLE else View.GONE
             soundToggleBlock.visibility = View.VISIBLE
             applySoundVisibility()
-            // 模式下拉框的清单按类型重新算（每5分钟没有「时分秒」，每天没有「天数模式」…）
-            // v164：内置这一档整份模式都列着，用户一眼看得到全部显示模式；普通倒计时照旧
+            // 模式下拉框：内置与普通倒计时都列全部 12 种显示格式，用户一眼看得到全部显示模式
             if (pickedBuiltIn != BuiltIn.NONE) {
                 standardSpinner.adapter = ArrayAdapter(
                     this, android.R.layout.simple_spinner_item,
@@ -577,7 +575,7 @@ class AddEditActivity : Activity() {
                         finalTarget else autoTarget
                     existing.builtInManual = manualTarget
                     existing.customColorArgb = colors[colorSpinner.selectedItemPosition]
-                    // v164：内置这一档摆的是整份模式，第几格就是几号，直接按格号取
+                    // v164 / v1.0.0.123：整份模式按格号取（第几格就是几号模式）
                     existing.displayMode = if (pickedBuiltIn != BuiltIn.NONE) {
                         CountdownFormatter.rawModeAt(standardSpinner.selectedItemPosition)
                     } else {
@@ -624,7 +622,7 @@ class AddEditActivity : Activity() {
                         title = titleEt.text.toString(),
                         targetTime = finalTarget,
                         customColorArgb = colors[colorSpinner.selectedItemPosition],
-                        // v164：内置这一档摆的是整份模式，第几格就是几号模式
+                        // v164 / v1.0.0.123：整份模式按格号取（第几格就是几号模式）
                         displayMode = if (pickedBuiltIn != BuiltIn.NONE) {
                             CountdownFormatter.rawModeAt(standardSpinner.selectedItemPosition)
                         } else {
