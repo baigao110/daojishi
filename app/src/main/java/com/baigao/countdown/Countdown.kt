@@ -1200,17 +1200,16 @@ object CountdownFormatter {
         if (eff == MODE_STANDARD && builtIn != BuiltIn.NONE) {
             return yearMonthDayHms(targetTime, now, s, up)
         }
-        // v1.0.0.123（versionCode 258）：「零值单位不显示」只作用于多单位复合格式
-        // （标准 / 周天时分秒 / 天时分秒 / 天时分 / 时分秒 / 分秒），
-        // 单单位模式（时 / 分 / 秒 / 天 / 周 / 毫秒）必须照实显示自己的单位，
-        // 不足 1 天时「天数模式」显示「0天」、不足 1 周时「周模式」显示「0周」，
-        // 绝不能再被省略后回退成「0秒」。
+        // v1.0.0.123（versionCode 261）：全部 12 种显示模式一律「零值单位不显示」——
+        // 复合模式里为 0 的单位直接省掉；单单位模式（时 / 分 / 秒 / 天 / 周 / 毫秒）
+        // 该单位为 0 时整条不显示（留空），全部归零时也不再回退成「0秒」。
+        // 内置与普通倒计时、新建与修改全部同一套口径。
         return when (eff) {
             0 -> weekDayHms(s)
-            1 -> String.format("%d时", s / 3600)
-            2 -> String.format("%d分", s / 60)
-            3 -> String.format("%d秒", s)
-            4 -> String.format("%d天", s / 86400)
+            1 -> omitZeroUnits(listOf(s / 3600 to "时"))
+            2 -> omitZeroUnits(listOf(s / 60 to "分"))
+            3 -> omitZeroUnits(listOf(s to "秒"))
+            4 -> omitZeroUnits(listOf(s / 86400 to "天"))
             5 -> hms(s)
             6 -> dayHms(s)
             7 -> dayHm(s)
@@ -1219,23 +1218,24 @@ object CountdownFormatter {
             10 -> weekDayHms(s)
             // v172：毫秒模式必须「真·毫秒」—— 主时钟是整秒对齐的，用它会把尾数抹平，
             // 显示成 185000 这种「秒×1000」的假毫秒；这里直接取当前真实时刻算剩余毫秒数。
-            11 -> String.format("%d毫秒",
-                if (up) (now - targetTime).coerceAtLeast(0L)
-                else (targetTime - System.currentTimeMillis()).coerceAtLeast(0L))
+            11 -> omitZeroUnits(listOf(
+                (if (up) (now - targetTime).coerceAtLeast(0L)
+                 else (targetTime - System.currentTimeMillis()).coerceAtLeast(0L)) to "毫秒"
+            ))
             else -> weekDayHms(s)
         }
     }
 
     /**
      * 把若干（数值, 单位）拼成文本：数值为 0 的单位一律不显示；
-     * 全部为 0 时回退 [zeroText]，避免屏幕上一片空白。
+     * 全部为 0 时整条不显示（返回空串），不再回退成「0秒」。
      */
-    private fun omitZeroUnits(parts: List<Pair<Long, String>>, zeroText: String = "0秒"): String {
+    private fun omitZeroUnits(parts: List<Pair<Long, String>>): String {
         val sb = StringBuilder()
         for ((value, unit) in parts) {
             if (value > 0L) sb.append(value).append(unit)
         }
-        return if (sb.isEmpty()) zeroText else sb.toString()
+        return sb.toString()
     }
 
     /**
@@ -1287,8 +1287,8 @@ object CountdownFormatter {
         ))
     }
 
-    /** v160：周模式只看还剩几个整周，天那截（<7天）不摆；不足一周照实显示「0周」。 */
-    private fun week(s: Long): String = String.format("%d周", s / (7L * 24 * 3600))
+    /** v160：周模式只看还剩几个整周，天那截（<7天）不摆；不足一周单位为 0，整条不显示。 */
+    private fun week(s: Long): String = omitZeroUnits(listOf(s / (7L * 24 * 3600) to "周"))
 
     private fun weekDayHms(s: Long): String {
         val weekSec = 7L * 24 * 3600
