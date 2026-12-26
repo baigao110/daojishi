@@ -68,6 +68,8 @@ object CountdownStore {
             animStyle = o.optInt("animStyle", AnimStyle.NONE),
             isVisible = o.optBoolean("isVisible", true),
             remark = o.optString("remark", ""),
+            // v1.0.0.123（versionCode 259）：内置项用户自己填的备注（老数据缺省 false = 出厂动态备注）
+            remarkCustom = o.optBoolean("remarkCustom", false),
             soundUri = if (o.isNull("soundUri")) null else o.optString("soundUri"),
             isTopMost = o.optBoolean("isTopMost", false),
             finished = o.optBoolean("finished", false),
@@ -103,6 +105,7 @@ object CountdownStore {
         o.put("displayMode", c.displayMode)
         o.put("isVisible", c.isVisible)
         o.put("remark", c.remark)
+        o.put("remarkCustom", c.remarkCustom)
         if (c.soundUri != null) o.put("soundUri", c.soundUri) else o.put("soundUri", JSONObject.NULL)
         o.put("isTopMost", c.isTopMost)
         o.put("finished", c.finished)
