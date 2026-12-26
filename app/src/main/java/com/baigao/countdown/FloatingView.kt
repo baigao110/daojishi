@@ -362,9 +362,8 @@ class FloatingView(
             data.displayMode = c.displayMode
             data.animStyle = c.animStyle
             data.remark = c.remark
-            // v1.0.0.123（versionCode 259）：备注是否自定义、目标是否手动指定都随编辑一起同步，
-            // 否则从悬浮窗进编辑页改完备注后，悬浮窗还按旧口径显示系统周期备注
-            data.remarkCustom = c.remarkCustom
+            // v1.0.0.123（versionCode 260）：目标是否手动指定要一起同步，
+            // 否则从悬浮窗进编辑页改完目标时间，悬浮窗备注还按旧口径显示
             data.builtInManual = c.builtInManual
             data.isVisible = c.isVisible
             data.paused = c.paused
