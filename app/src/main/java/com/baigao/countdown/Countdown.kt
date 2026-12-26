@@ -945,6 +945,8 @@ data class Countdown(
      */
     fun remarkText(use24Hour: Boolean): String {
         if (!isBuiltIn()) return remark
+        // 用户自己指定了目标时刻的内置项：沿用他写的备注，不套「距离18点整结束」这类按系统周期生成的文案
+        if (builtInManual) return remark
         if (targetTime <= 0) return remark
         val cal = Calendar.getInstance().apply { timeInMillis = targetTime }
         val month = cal.get(Calendar.MONTH) + 1
