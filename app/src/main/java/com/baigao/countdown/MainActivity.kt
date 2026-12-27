@@ -204,6 +204,8 @@ class MainActivity : Activity() {
     private var multiSelectOn = false
     private val selectedIds = mutableSetOf<String>()
     private lateinit var selBar: View
+    /** v1.0.0.123（versionCode 274）：主界面「主界面默认排序」按钮，拖过内置排序才露出。 */
+    private lateinit var defaultOrderBtn: View
     private lateinit var selCountTv: TextView
 
     // 扇形菜单相关
@@ -727,6 +729,9 @@ class MainActivity : Activity() {
         // 多选删除那条横幅：选中几项、一起收起、退出多选
         selBar = findViewById(R.id.selectBar)
         selCountTv = findViewById(R.id.selCountTv)
+        // v1.0.0.123（versionCode 274）：点它把全部倒计时恢复主界面默认排序，按钮随即自动消失
+        defaultOrderBtn = findViewById(R.id.defaultOrderBtn)
+        defaultOrderBtn.setOnClickListener { restoreDefaultOrder() }
         findViewById<View>(R.id.selOkBtn).setOnClickListener { deleteSelected() }
         findViewById<View>(R.id.selCancelBtn).setOnClickListener { exitMultiSelect() }
         findViewById<View>(R.id.selAllBtn).setOnClickListener { selectAllRows() }
@@ -1127,6 +1132,7 @@ class MainActivity : Activity() {
      * 挂起期间照常刷新当前行的时间与备注，倒计时数字不会停住。
      */
     fun rebuildList() {
+        refreshDefaultOrderBtn()
         if (pickPopup?.isShowing == true) {
             rebuildPending = true
             val now = AlignedClock.now()
@@ -1346,6 +1352,7 @@ class MainActivity : Activity() {
             // 期间保持其它行的让位 translationY、原位行继续 INVISIBLE，
             // 下一帧按新 data 顺序重建后正好落在松手位置，不会先弹回再跳过去。
             info.row.resetDragState()
+            refreshDefaultOrderBtn()
             listContainer.post { rebuildList() }
         } catch (e: Throwable) {
             android.util.Log.w("MainActivity", "endDrag: ${e.message}")
@@ -2607,6 +2614,17 @@ class MainActivity : Activity() {
         return custom.isNotEmpty() && custom != defaultBuiltInOrder
     }
 
+    /**
+     * v1.0.0.123（versionCode 274）：主界面「主界面默认排序」按钮显隐。
+     * 只有拖过内置倒计时、使内置顺序偏离主界面默认排序时才显示；
+     * 点按钮恢复默认排序（或拖回默认顺序、未拖过内置）后立即隐藏。
+     */
+    private fun refreshDefaultOrderBtn() {
+        if (!::defaultOrderBtn.isInitialized) return
+        defaultOrderBtn.visibility =
+            if (customOrderUsed() && !isDefaultBuiltInOrder()) View.VISIBLE else View.GONE
+    }
+
     /** 把「当前列表里内置项的前后顺序」记成自定义排序（拖完内置项时调用）。 */
     private fun saveCustomBuiltInOrder() {
         val types = data.mapNotNull { c -> if (c.isBuiltIn()) c.builtIn else null }
@@ -2712,6 +2730,7 @@ class MainActivity : Activity() {
         applyBuiltInOrder()
         CountdownStore.save(this, data)
         rebuildList()
+        refreshDefaultOrderBtn()
         syncService()
         // 回显真实结果：点了没变化就别让用户以为这颗按钮坏了
         val nowTypes = data.mapNotNull { if (it.isBuiltIn()) it.builtIn else null }
