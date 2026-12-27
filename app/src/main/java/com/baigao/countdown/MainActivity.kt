@@ -221,22 +221,26 @@ class MainActivity : Activity() {
     private val tickHandler = Handler(Looper.getMainLooper())
     private val tickRunnable = object : Runnable {
         override fun run() {
-            // 归零的华都云境悦府12~20日倒计时：自动删除并弹提示（幂等，重复调用安全）
-            reapCompletedMissions()
-            // 内置倒计时（当日 / 当月）跨天、跨月后目标时间会变，需要整表重建；
-            // 拖动排序过程中不重建，避免打断操作。
-            if (refreshBuiltInTargets() && dragInfo == null) {
-                // v1.0.0.108：节气跨过交节点后目标跳到下一年，按新目标重排节气段
-                // （最近的节气排到「今年倒计时」后面，跨过去的那个挪到 24 档末尾）。
-                // v1.0.0.123（versionCode 270）：只有内置项的顺序真的变化时才重建列表；
-                // 单纯跨分钟 / 跨小时滚动目标或补年份不需要重建，行对象本来就是 data 里的同一实例，
-                // 下面的 refreshTime 会照新目标走秒。避免整点 / 分钟边界把卡片上的下拉框刷新掉。
-                val orderBefore = data.map { it.id }
-                applyBuiltInOrder()
-                CountdownStore.save(this@MainActivity, data)
-                if (data.map { it.id } != orderBefore) rebuildList()
-                syncService()
-            } else {
+            try {
+                // 归零的华都云境悦府12~20日倒计时：自动删除并弹提示（幂等，重复调用安全）
+                reapCompletedMissions()
+                // 内置倒计时（当日 / 当月 / 每年滚动档）跨天、跨月、跨年后目标时间会变；
+                // 拖动排序过程中不重建，避免打断操作。
+                if (refreshBuiltInTargets() && dragInfo == null) {
+                    // v1.0.0.108：节气跨过交节点后目标跳到下一年，按新目标重排节气段
+                    // （最近的节气排到「今年倒计时」后面，跨过去的那个挪到 24 档末尾）。
+                    // v1.0.0.123（versionCode 270）：只有内置项的顺序真的变化时才重建列表；
+                    // 单纯跨分钟 / 跨小时滚动目标或补年份不需要重建，行对象本来就是 data 里的同一实例。
+                    val orderBefore = data.map { it.id }
+                    applyBuiltInOrder()
+                    CountdownStore.save(this@MainActivity, data)
+                    if (data.map { it.id } != orderBefore) rebuildList()
+                    syncService()
+                }
+                // v1.0.0.123（versionCode 271）：走秒刷新绝不能放进 else 分支！
+                // 内置目标滚动 / 标题补年份都会让 refreshBuiltInTargets() 返回 true；
+                // 一旦某档持续返回 true，else 里的 refreshTime 就永远不执行，主界面全部冻住不走秒
+                //（悬浮窗靠服务自己的时钟照常跳）。所以无论目标是否变化，每帧都统一按 now 刷一遍。
                 // 一帧内共用一个 now，保证所有倒计时的秒数同时跳变（原先各行各自取时间，
                 // 跨秒边界时彼此差 1 秒，看起来像不同步）
                 val now = AlignedClock.now()
@@ -259,11 +263,15 @@ class MainActivity : Activity() {
                 }
                 // 拖动中的浮层不在 listContainer 里，单独刷新，保证手上的卡片也在走秒
                 dragInfo?.ghost?.refreshTimeQuiet(now)
+            } catch (t: Throwable) {
+                android.util.Log.w("MainActivity", "tick: ${t.message}")
+            } finally {
+                // 对齐到整秒：每次刷新都落在整秒之后 15ms，所有条目同一瞬间跳秒，
+                // 也不会像固定 1000ms 定时那样累积漂移（漂移会造成停顿、跳 2 秒）。
+                // 放进 finally：即使某一帧异常也不许永久停表。
+                tickHandler.postDelayed(this, millisToNextSecond())
+                startMsTick()
             }
-            // 对齐到整秒：每次刷新都落在整秒之后 15ms，所有条目同一瞬间跳秒，
-            // 也不会像固定 1000ms 定时那样累积漂移（漂移会造成停顿、跳 2 秒）
-            tickHandler.postDelayed(this, millisToNextSecond())
-            startMsTick()
         }
     }
 
