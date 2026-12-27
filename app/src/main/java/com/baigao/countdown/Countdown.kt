@@ -779,12 +779,20 @@ data class Countdown(
             // 目标尚未跳年，但名字仍缺年份 —— 补成「2027年元旦倒计时」并返回 true，
             // 触发主界面 / 悬浮窗落盘与同步；用户自己起的自定义名字绝不动。
             if (fixed == targetTime) {
-                return if (BuiltIn.isAutoYear(builtIn) &&
+                // v1.0.0.123（versionCode 271）：2027 节气档出厂名本来就带年份，
+                // 恰好等于 autoYearTitle(builtIn) 的短名判定值；若这里无条件返回 true，
+                // 每帧都会把同一个标题再赋一遍并报告「目标已变」，使主界面误判为持续刷新。
+                // 只有新标题真的和当前标题不同才算变化。
+                if (BuiltIn.isAutoYear(builtIn) &&
                     title.isNotBlank() && title == BuiltIn.autoYearTitle(builtIn)
                 ) {
-                    title = BuiltIn.autoYearTitle(builtIn, fixed)
-                    true
-                } else false
+                    val titled = BuiltIn.autoYearTitle(builtIn, fixed)
+                    if (titled != title) {
+                        title = titled
+                        return true
+                    }
+                }
+                return false
             }
             val oldTarget = targetTime
             targetTime = fixed
