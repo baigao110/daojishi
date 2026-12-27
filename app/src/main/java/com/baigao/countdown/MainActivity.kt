@@ -1268,7 +1268,8 @@ class MainActivity : Activity() {
 
             val from = info.fromIndex
             val to = info.targetIndex.coerceIn(0, maxOf(0, data.size - 1))
-            if (from in data.indices && from != to) {
+            val moved = from in data.indices && from != to
+            if (moved) {
                 val removed = data.removeAt(from)
                 val insertAt = if (to > from) to - 1 else to
                 data.add(insertAt.coerceIn(0, data.size), removed)
@@ -1276,6 +1277,12 @@ class MainActivity : Activity() {
             // 拖的是内置项：把拖完的内置顺序记成「自定义排序」，
             // 这样下次打开还是这个顺序，而出厂顺序（defaultBuiltInOrder）一个字没动
             if (info.c.isBuiltIn()) saveCustomBuiltInOrder()
+            // v1.0.0.123（versionCode 272）：用户确实拖过自定义排序就记一笔，
+            // 供「找回倒计时」框精确控制「主界面默认排序」按钮的显隐；
+            // 拖完若正好排回出厂默认顺序，也算完成默认排序、标记自动清掉。
+            if (moved) {
+                orderPrefs.edit().putBoolean("custom_order_used", !isDefaultBuiltInOrder()).apply()
+            }
             // 拖的只是普通倒计时：内置顺序照旧（applyBuiltInOrder 里比对着，不会白动）
             applyBuiltInOrder()
             CountdownStore.save(this, data)
@@ -2368,9 +2375,9 @@ class MainActivity : Activity() {
     private fun showRestoreBuiltInDialog() {
         val missing = missingBuiltIns()
         if (missing.isEmpty()) {
-            // v124：只有真把内置顺序拖过才摆复位入口。排序没动过时列表本来就是出厂顺序，
+            // v124 / v272：只有真拖过自定义排序才摆复位入口；没拖过时列表本来就是默认顺序，
             // 这时候弹一个「都在 + 一颗回默认」的对话框，点了多半是白点。
-            if (!builtInOrderChanged()) {
+            if (!customOrderUsed()) {
                 Toast.makeText(
                     this,
                     "小内置现在排的就是出厂顺序，不用复位",
@@ -2380,7 +2387,7 @@ class MainActivity : Activity() {
             }
             AlertDialog.Builder(this)
                 .setTitle("小内置都在")
-                .setMessage("内置倒计时都乖乖在列表里啦。\n想让它们回到出厂顺序（每分钟 → 每5/10分钟 → 每半小时 → 每小时 → 当日 → 每周 → 当月 → 11/22零点 → 11/22下午1点半 → 双12 → 今年）就点「主界面默认排序」。")
+                .setMessage("内置倒计时都乖乖在列表里啦。\n想让它们回到出厂顺序就点「主界面默认排序」。")
                 .setPositiveButton("主界面默认排序") { _, _ -> restoreDefaultOrder() }
                 .setNegativeButton("先留着", null)
                 .show()
@@ -2428,9 +2435,16 @@ class MainActivity : Activity() {
             }
             bar.addView(selectAllBtn("全选上") { boxes.forEach { it.isChecked = true } })
             bar.addView(selectAllBtn("全不选啦") { boxes.forEach { it.isChecked = false } })
-            // v124：只有真把内置顺序拖过才摆这颗复位按钮，没拖过本来就走的出厂顺序
-            if (builtInOrderChanged()) {
-                bar.addView(selectAllBtn("主界面默认排序") { restoreDefaultOrder() })
+            // v1.0.0.123（versionCode 272）：只有「用户拖过自定义排序」且「确有内置倒计时被删」
+            // 才在找回框里显示「主界面默认排序」；没拖过就隐藏，完成默认排序后按钮当场消失。
+            if (customOrderUsed() && missing.isNotEmpty()) {
+                val defaultOrderBtn = selectAllBtn("主界面默认排序") {}
+                bar.addView(defaultOrderBtn)
+                // 完成默认排序后，当前找回框里的这颗按钮立即消失，不必关掉重开
+                defaultOrderBtn.setOnClickListener {
+                    restoreDefaultOrder()
+                    defaultOrderBtn.visibility = View.GONE
+                }
             }
             host.addView(bar)
 
@@ -2522,12 +2536,17 @@ class MainActivity : Activity() {
             ?: emptyList()
 
     /**
-     * 内置顺序有没有被用户自己动过（拖过内置项）。
-     *
-     * 拖出来的顺序跟出厂顺序一模一样也算「没动过」—— 那种情况下给一颗
-     * 「回默认排序」的按钮纯属多余，摆着点了也不会有任何变化（v124）。
+     * v1.0.0.123（versionCode 272）：用户是否亲手拖拽过自定义排序。
+     * 单独落一个布尔标记，不再靠「自定义顺序串 != 出厂清单」推断 ——
+     * 后者在版本升级增删内置档、或删除内置项后极易误判，导致按钮该显示时不显示、
+     * 不该显示时又冒出来。点「主界面默认排序」时一并清掉。
      */
-    private fun builtInOrderChanged(): Boolean {
+    private fun customOrderUsed(): Boolean {
+        if (orderPrefs.contains("custom_order_used")) {
+            return orderPrefs.getBoolean("custom_order_used", false)
+        }
+        // 老设备升级到 v272 前没写过新标记：回退按旧的自定义顺序串推断一次，
+        // 之后只要拖过或点过「主界面默认排序」就一律以新标记为准。
         val custom = customBuiltInOrder()
         return custom.isNotEmpty() && custom != defaultBuiltInOrder
     }
@@ -2536,6 +2555,12 @@ class MainActivity : Activity() {
     private fun saveCustomBuiltInOrder() {
         val types = data.mapNotNull { c -> if (c.isBuiltIn()) c.builtIn else null }
         orderPrefs.edit().putString("builtin_order", types.joinToString(",")).apply()
+    }
+
+    /** 当前界面上的内置项是否已按「主界面默认排序」排好。 */
+    private fun isDefaultBuiltInOrder(): Boolean {
+        val types = data.mapNotNull { c -> if (c.isBuiltIn()) c.builtIn else null }
+        return types.isEmpty() || types == mergedBuiltInOrder(emptyList())
     }
 
     /**
@@ -2550,9 +2575,8 @@ class MainActivity : Activity() {
         }
 
     /** 目标顺序：拖出来的（自定义）排前面，出厂顺序把剩下的补齐。 */
-    private fun mergedBuiltInOrder(): List<Int> {
+    private fun mergedBuiltInOrder(custom: List<Int> = customBuiltInOrder()): List<Int> {
         val m = ArrayList<Int>()
-        val custom = customBuiltInOrder()
         for (t in custom) if (t in defaultBuiltInOrder && t !in m) m.add(t)
         for (t in defaultBuiltInOrder) if (t !in m) m.add(t)
         // v1.0.0.65：GTA6 / 双11 已下线，出厂顺序改为「当月 → 11/22 零点 → 11/22 下午1点半 → 双12 → 今年」。
@@ -2628,7 +2652,7 @@ class MainActivity : Activity() {
 
     /** 推倒自定义排序、回到出厂顺序（见 defaultBuiltInOrder）。 */
     private fun restoreDefaultOrder() {
-        orderPrefs.edit().remove("builtin_order").apply()
+        orderPrefs.edit().remove("builtin_order").putBoolean("custom_order_used", false).apply()
         applyBuiltInOrder()
         CountdownStore.save(this, data)
         rebuildList()
