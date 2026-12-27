@@ -70,6 +70,25 @@
                 android:visibility="gone" />
         </LinearLayout>
 
+        <!-- v1.0.0.123（versionCode 274）：拖拽自定义排序任一内置倒计时后显示；点它把全部倒计时恢复主界面默认排序，完成后自动消失 -->
+        <Button
+            android:id="@+id/defaultOrderBtn"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="end"
+            android:layout_marginTop="4dp"
+            android:background="@drawable/glass_chip"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:paddingTop="5dp"
+            android:paddingBottom="5dp"
+            android:text="主界面默认排序"
+            android:textColor="#00FFFF"
+            android:textSize="12sp"
+            android:visibility="gone" />
+
     <!-- 长按任意一条进入「多选删除」后出现的横幅：挑了几个、一起收起、退出多选 -->
     <LinearLayout
         android:id="@+id/selectBar"
