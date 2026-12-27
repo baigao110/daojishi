@@ -1171,11 +1171,14 @@ class MainActivity : Activity() {
     data class DragInfo(
         val c: Countdown,
         var fromIndex: Int,
-        var targetIndex: Int,
+        /** v273：拖动中其它行让位后的目标落点（即松手后拖动项在 data 中的下标）。 */
+        var slot: Int,
         /** 跟随手指的「浮层」：内容与原条目完全相同的整层卡片。 */
         val ghost: CountdownRow,
         val grabOffsetY: Int,
-        val row: CountdownRow
+        val row: CountdownRow,
+        /** 相邻两行的布局间距（行高 + marginBottom），用于让位平移。 */
+        val pitch: Int
     )
 
     /**
@@ -1212,21 +1215,29 @@ class MainActivity : Activity() {
             // x/y 用相对 dragLayer 的坐标（dragLayer 原点未必是屏幕原点）
             ghost.x = (rowLoc[0] - layerLoc[0]).toFloat()
             ghost.y = (rowLoc[1] - layerLoc[1]).toFloat()
+            // v1.0.0.123（versionCode 273）：拖拽浮层的颜色、文字、按钮与外观完全保持原样，
+            // 只把排序交互改为图中表格拖拽同款（其它行实时让位、松手即落位）。
             ghost.alpha = 0.96f
             ghost.scaleX = 1.03f
             ghost.scaleY = 1.03f
 
-            row.setDragging(true) // 原位隐藏但仍占位
+            row.setDragging(true) // 原位隐藏但仍占位，让位动画以它为锚
             val grabOffsetY = pointerY - rowLoc[1]
             val fromIndex = data.indexOfFirst { it.id == c.id }
-            dragInfo = DragInfo(c, fromIndex, fromIndex, ghost, grabOffsetY, row)
+            // 相邻两行的真实行距（含 item_countdown.xml 的 marginBottom）
+            val fallbackPitch = h + (10 * resources.displayMetrics.density).toInt()
+            val pitch = if (listContainer.childCount > 1) {
+                val p = listContainer.getChildAt(1).top - listContainer.getChildAt(0).top
+                if (p > 0) p else fallbackPitch
+            } else fallbackPitch
+            dragInfo = DragInfo(c, fromIndex, fromIndex, ghost, grabOffsetY, row, pitch)
         } catch (e: Throwable) {
             android.util.Log.w("MainActivity", "beginDrag: ${e.message}")
             dragInfo = null
         }
     }
 
-    /** 拖动中：移动浮层 + 计算落点；松手时按落点重排。 */
+    /** 拖动中：卡片跟手 + 其它行实时让位，松手即落在当前空位（颜色与内容不变）。 */
     fun dragMove(pointerY: Int) {
         val info = dragInfo ?: return
         try {
@@ -1242,20 +1253,64 @@ class MainActivity : Activity() {
             if (pointerY < top + 80) scrollView.scrollBy(0, -24)
             else if (pointerY > bottom - 80) scrollView.scrollBy(0, 24)
 
-            // 计算落点 index（按各行中线）
+            // v1.0.0.123（versionCode 273）：按「拖动项中心」与各行原始布局中线比较，
+            // 得出当前空位 slot；跨过中线就让其它行顺次平移一行实时让位（图中表格同款），
+            // 只改排序效果，不改拖拽的颜色与卡片内容。
+            // child.top 是原始布局位置、不受 translationY 影响，避免让位动画期间来回抖动。
             val contLoc = IntArray(2)
             listContainer.getLocationOnScreen(contLoc)
-            val relY = pointerY - contLoc[1]
-            var target = 0
+            val ghostCenterRelY = pointerY - info.grabOffsetY + info.ghost.height / 2f - contLoc[1]
+            var slot = 0
             for (i in 0 until listContainer.childCount) {
                 val child = listContainer.getChildAt(i) ?: continue
-                val center = child.top + child.height / 2
-                if (relY > center) target = i + 1
+                val center = child.top + child.height / 2f
+                if (ghostCenterRelY > center) slot = i + 1
             }
-            target = target.coerceIn(0, data.size - 1)
-            info.targetIndex = target
+            slot = slot.coerceIn(0, maxOf(0, data.size - 1))
+            if (slot != info.slot) {
+                info.slot = slot
+                applyDragShift(info)
+            }
         } catch (e: Throwable) {
             android.util.Log.w("MainActivity", "dragMove: ${e.message}")
+        }
+    }
+
+    /** 让位动画：除原位行（INVISIBLE 占位）外，落在拖动项与原位之间的行按真实行高平移让位。 */
+    private fun applyDragShift(info: DragInfo) {
+        val from = info.fromIndex
+        val slot = info.slot
+        val children = ArrayList<View>()
+        for (i in 0 until listContainer.childCount) children.add(listContainer.getChildAt(i))
+        // 每行实际占位高度（含 marginBottom）：等高行等价于一个行距，
+        // 有备注 / 进度行的卡片高度不同时也能精确让位、不重叠不留缝。
+        val spans = ArrayList<Int>()
+        for (i in children.indices) {
+            val v = children[i]
+            val lp = v.layoutParams as? LinearLayout.LayoutParams
+            spans.add(if (lp != null) v.measuredHeight + lp.bottomMargin else v.height + info.pitch)
+        }
+        for (i in children.indices) {
+            val child = children[i]
+            var dy = 0f
+            when {
+                i == from -> Unit
+                from < i && i <= slot -> {
+                    var sum = 0
+                    for (k in from until i) sum += spans[k]
+                    dy = -sum.toFloat()
+                }
+                slot <= i && i < from -> {
+                    var sum = 0
+                    for (k in i until from) sum += spans[k]
+                    dy = sum.toFloat()
+                }
+            }
+            child.animate().cancel()
+            child.animate().translationY(dy)
+                .setDuration(140L)
+                .setInterpolator(DecelerateInterpolator())
+                .start()
         }
     }
 
@@ -1267,12 +1322,12 @@ class MainActivity : Activity() {
             dragLayer.visibility = View.GONE
 
             val from = info.fromIndex
-            val to = info.targetIndex.coerceIn(0, maxOf(0, data.size - 1))
+            // slot 就是让位后空出来的那个视觉槽位，removeAt 后直接插到 slot 即严格对齐
+            val to = info.slot.coerceIn(0, maxOf(0, data.size))
             val moved = from in data.indices && from != to
             if (moved) {
                 val removed = data.removeAt(from)
-                val insertAt = if (to > from) to - 1 else to
-                data.add(insertAt.coerceIn(0, data.size), removed)
+                data.add(to.coerceIn(0, data.size), removed)
             }
             // 拖的是内置项：把拖完的内置顺序记成「自定义排序」，
             // 这样下次打开还是这个顺序，而出厂顺序（defaultBuiltInOrder）一个字没动
@@ -1288,7 +1343,8 @@ class MainActivity : Activity() {
             CountdownStore.save(this, data)
             // 关键：触摸事件派发过程中改动视图树（removeAllViews/addView）会让
             // 框架层在遍历子 View 时崩溃。故延到下一帧再重建列表。
-            info.row.setDragging(false)
+            // 期间保持其它行的让位 translationY、原位行继续 INVISIBLE，
+            // 下一帧按新 data 顺序重建后正好落在松手位置，不会先弹回再跳过去。
             info.row.resetDragState()
             listContainer.post { rebuildList() }
         } catch (e: Throwable) {
@@ -2819,7 +2875,6 @@ class MainActivity : Activity() {
         private var bound: Countdown? = null
         /** 上一次显示的时间文本：只有文本真的变了才播放动画（天/周等模式并非每秒都变）。 */
         private var lastTimeText = ""
-
         private var actionsWidth = 0
         private var downX = 0f
         private var downY = 0f
