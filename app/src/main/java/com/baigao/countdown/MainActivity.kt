@@ -1338,10 +1338,11 @@ class MainActivity : Activity() {
             // 拖的是内置项：把拖完的内置顺序记成「自定义排序」，
             // 这样下次打开还是这个顺序，而出厂顺序（defaultBuiltInOrder）一个字没动
             if (info.c.isBuiltIn()) saveCustomBuiltInOrder()
-            // v1.0.0.123（versionCode 272）：用户确实拖过自定义排序就记一笔，
-            // 供「找回倒计时」框精确控制「主界面默认排序」按钮的显隐；
-            // 拖完若正好排回出厂默认顺序，也算完成默认排序、标记自动清掉。
-            if (moved) {
+            // v1.0.0.123（versionCode 275）：只有「拖动内置倒计时并改位」才记自定义排序标记，
+            // 供主界面与「找回倒计时」框精确控制「主界面默认排序」按钮显隐；
+            // 拖完若内置相对顺序已符合默认排序，标记自动清掉、按钮立即隐藏；
+            // 只拖普通倒计时不会动这个标记。
+            if (info.c.isBuiltIn() && moved) {
                 orderPrefs.edit().putBoolean("custom_order_used", !isDefaultBuiltInOrder()).apply()
             }
             // 拖的只是普通倒计时：内置顺序照旧（applyBuiltInOrder 里比对着，不会白动）
@@ -2608,14 +2609,14 @@ class MainActivity : Activity() {
         if (orderPrefs.contains("custom_order_used")) {
             return orderPrefs.getBoolean("custom_order_used", false)
         }
-        // 老设备升级到 v272 前没写过新标记：回退按旧的自定义顺序串推断一次，
+        // 老设备升级到 v272 前没写过新标记：回退按旧的自定义顺序串 + 当前相对顺序推断一次，
         // 之后只要拖过或点过「主界面默认排序」就一律以新标记为准。
         val custom = customBuiltInOrder()
-        return custom.isNotEmpty() && custom != defaultBuiltInOrder
+        return custom.isNotEmpty() && !isDefaultBuiltInOrder()
     }
 
     /**
-     * v1.0.0.123（versionCode 274）：主界面「主界面默认排序」按钮显隐。
+     * v1.0.0.123（versionCode 274/275）：主界面「主界面默认排序」按钮显隐。
      * 只有拖过内置倒计时、使内置顺序偏离主界面默认排序时才显示；
      * 点按钮恢复默认排序（或拖回默认顺序、未拖过内置）后立即隐藏。
      */
@@ -2631,10 +2632,25 @@ class MainActivity : Activity() {
         orderPrefs.edit().putString("builtin_order", types.joinToString(",")).apply()
     }
 
-    /** 当前界面上的内置项是否已按「主界面默认排序」排好。 */
+    /**
+     * v1.0.0.123（versionCode 275）：当前界面上的内置项是否按「主界面默认排序」排好。
+     * 按默认顺序给每个内置档位排名，只要现有内置项的前后顺序单调不减即视为默认排序——
+     * 允许删除过内置项（缺项不算乱序）、也允许同档多条新建内置；
+     * 任意把后置内置拖到前置之前都会判为自定义排序，拖回即恢复默认。
+     */
     private fun isDefaultBuiltInOrder(): Boolean {
-        val types = data.mapNotNull { c -> if (c.isBuiltIn()) c.builtIn else null }
-        return types.isEmpty() || types == mergedBuiltInOrder(emptyList())
+        val rank = HashMap<Int, Int>()
+        mergedBuiltInOrder(emptyList()).forEachIndexed { i, t ->
+            if (!rank.containsKey(t)) rank[t] = i
+        }
+        var prev = -1
+        for (c in data) {
+            if (!c.isBuiltIn()) continue
+            val r = rank[c.builtIn] ?: return false
+            if (r < prev) return false
+            prev = r
+        }
+        return true
     }
 
     /**
