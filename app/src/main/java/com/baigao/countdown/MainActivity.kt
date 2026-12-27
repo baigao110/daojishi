@@ -74,6 +74,8 @@ class MainActivity : Activity() {
 
     /** v156：卡片上「显示模式 / 动画 / 颜色」三颗按钮弹出的下拉面板（同一时刻只开一层）。 */
     private var pickPopup: PopupWindow? = null
+    /** v1.0.0.123（versionCode 270）：下拉框开着时挂起的列表重建，等它收起再执行。 */
+    private var rebuildPending = false
 
     /**
      * v1.0.0.103：进度状态按计时器 id 存在 Activity，不再只挂在行对象上。
@@ -226,9 +228,13 @@ class MainActivity : Activity() {
             if (refreshBuiltInTargets() && dragInfo == null) {
                 // v1.0.0.108：节气跨过交节点后目标跳到下一年，按新目标重排节气段
                 // （最近的节气排到「今年倒计时」后面，跨过去的那个挪到 24 档末尾）。
+                // v1.0.0.123（versionCode 270）：只有内置项的顺序真的变化时才重建列表；
+                // 单纯跨分钟 / 跨小时滚动目标或补年份不需要重建，行对象本来就是 data 里的同一实例，
+                // 下面的 refreshTime 会照新目标走秒。避免整点 / 分钟边界把卡片上的下拉框刷新掉。
+                val orderBefore = data.map { it.id }
                 applyBuiltInOrder()
                 CountdownStore.save(this@MainActivity, data)
-                rebuildList()
+                if (data.map { it.id } != orderBefore) rebuildList()
                 syncService()
             } else {
                 // 一帧内共用一个 now，保证所有倒计时的秒数同时跳变（原先各行各自取时间，
@@ -1106,10 +1112,31 @@ class MainActivity : Activity() {
         return if (q.isEmpty()) data else data.filter { it.title.contains(q, ignoreCase = true) }
     }
 
-    /** 用数据重建整个列表（数据变化/进入编辑返回后调用；每秒刷新仅更新时间文本，不重建）。 */
+    /**
+     * 用数据重建整个列表（数据变化/进入编辑返回后调用；每秒刷新仅更新时间文本，不重建）。
+     * v1.0.0.123（versionCode 270）：下拉框开着时绝不重建 / 收面板——
+     * 每秒走秒时钟、悬浮窗回传或内置目标滚动引发的刷新一律挂起，等用户挑完或点外面收起面板再做；
+     * 挂起期间照常刷新当前行的时间与备注，倒计时数字不会停住。
+     */
     fun rebuildList() {
-        // 面板是贴着某一行弹出来的，行一摘掉就得跟着收，否则它会飘在做别的卡片上面
-        dismissPickPopup()
+        if (pickPopup?.isShowing == true) {
+            rebuildPending = true
+            val now = AlignedClock.now()
+            for (i in 0 until listContainer.childCount) {
+                (listContainer.getChildAt(i) as? CountdownRow)?.run {
+                    refreshTime(now)
+                    refreshRemark()
+                }
+            }
+            return
+        }
+        dismissPickPopup(flushPending = false)
+        rebuildListNow()
+    }
+
+    /** 真正重建列表视图（仅在没有任何下拉面板开着时调用）。 */
+    private fun rebuildListNow() {
+        rebuildPending = false
         listContainer.removeAllViews()
         val shown = visibleCountdowns()
         for (c in shown) {
@@ -1258,13 +1285,17 @@ class MainActivity : Activity() {
     // ---------------- v156：三颗按钮的下拉面板 ----------------
 
     /**
-     * 收掉当前开着的那一层下拉面板。
-     * 列表一重建，面板底下撑着它的那一行就被摘掉了，面板再挂着会飘在别的卡片上，
-     * 所以 rebuildList() 里以及每秒刷新之前都先收一下。
+     * 收掉当前开着的那一层下拉面板；收完再补做期间挂起的列表重建。
+     * showPickPopup() 开头复用这一层时传 flushPending=false，免得把新锚点所在行先摘掉。
      */
-    private fun dismissPickPopup() {
-        runCatching { pickPopup?.dismiss() }
+    private fun dismissPickPopup(flushPending: Boolean = true) {
+        val p = pickPopup
         pickPopup = null
+        runCatching { p?.dismiss() }
+        if (flushPending && rebuildPending) {
+            rebuildPending = false
+            rebuildListNow()
+        }
     }
 
     /**
@@ -1299,7 +1330,7 @@ class MainActivity : Activity() {
         onDirectInput: ((Int) -> Unit)? = null,
         onPick: (Int) -> Unit
     ) {
-        dismissPickPopup()
+        dismissPickPopup(flushPending = false)
         val d = resources.displayMetrics.density
         val screenW = resources.displayMetrics.widthPixels
         val screenH = resources.displayMetrics.heightPixels
@@ -1465,7 +1496,15 @@ class MainActivity : Activity() {
             val x = loc[0].coerceIn(margin, maxOf(margin, screenW - w - margin))
             val popup = PopupWindow(withHeader(lv, true), w, maxH, true)
             popup.isOutsideTouchable = true
-            popup.setOnDismissListener { if (pickPopup === popup) pickPopup = null }
+            popup.setOnDismissListener {
+                if (pickPopup === popup) {
+                    pickPopup = null
+                    if (rebuildPending) {
+                        rebuildPending = false
+                        rebuildListNow()
+                    }
+                }
+            }
             popup.showAsDropDown(anchor, x - loc[0], (2 * d).toInt())
             pickPopup = popup
             return
@@ -1544,7 +1583,15 @@ class MainActivity : Activity() {
         val x = loc[0].coerceIn(margin, maxOf(margin, screenW - w - margin))
         val popup = PopupWindow(withHeader(content, needScroll), w, panelH, true)
         popup.isOutsideTouchable = true
-        popup.setOnDismissListener { if (pickPopup === popup) pickPopup = null }
+        popup.setOnDismissListener {
+            if (pickPopup === popup) {
+                pickPopup = null
+                if (rebuildPending) {
+                    rebuildPending = false
+                    rebuildListNow()
+                }
+            }
+        }
         popup.showAsDropDown(anchor, x - loc[0], (2 * d).toInt())
         pickPopup = popup
     }
