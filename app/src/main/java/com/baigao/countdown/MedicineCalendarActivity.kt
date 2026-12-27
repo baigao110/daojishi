@@ -324,8 +324,7 @@ class MedicineCalendarActivity : Activity() {
                     return@runOnUiThread
                 }
 
-                val body = StringBuilder("云端目前有 ${listed.backups.size} 个吃药备份记录，内容完全相同的备份只列一份。")
-                body.append("\n\n现在是否要从云端删除吃药记录？")
+                val body = StringBuilder("现在是否要从云端删除吃药记录？")
                 body.append("\n勾选下面一份或几份吃药备份记录，点击「确定删除」即可完成云端删除。")
                 body.append("\n只删云端备份，本机吃药日历里的记录不会变。")
                 body.append("\n每份备份在下方只显示一次，无需重复勾选。")
